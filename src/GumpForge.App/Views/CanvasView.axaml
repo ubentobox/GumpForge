@@ -1,0 +1,58 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:GumpForge.App.ViewModels"
+             xmlns:controls="using:GumpForge.App.Controls"
+             x:Class="GumpForge.App.Views.CanvasView"
+             x:DataType="vm:MainWindowViewModel">
+
+    <DockPanel>
+        <!-- Page selector -->
+        <Border DockPanel.Dock="Top" Classes="panel-header">
+            <Grid ColumnDefinitions="Auto,*,Auto">
+                <TextBlock Text="📐 Canvas" FontWeight="Bold" FontSize="13" Foreground="#e94560"/>
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+                    <Button Classes="toolbar-btn" Content="◀" FontSize="10" Padding="4,2"
+                            Command="{Binding PrevPageCommand}" ToolTip.Tip="Previous Page"/>
+                    <TextBlock Foreground="#e94560" VerticalAlignment="Center" FontWeight="Bold" FontSize="11" Margin="4,0">
+                        <TextBlock.Text>
+                            <MultiBinding StringFormat="Page {0}">
+                                <Binding Path="ActivePage"/>
+                            </MultiBinding>
+                        </TextBlock.Text>
+                    </TextBlock>
+                    <Button Classes="toolbar-btn" Content="▶" FontSize="10" Padding="4,2"
+                            Command="{Binding NextPageCommand}" ToolTip.Tip="Next Page"/>
+                    <Border Width="1" Background="#333" Margin="4,2"/>
+                    <Button Classes="toolbar-btn" Content="＋" FontSize="10" Padding="4,2"
+                            Command="{Binding AddPageCommand}" ToolTip.Tip="Add Page"/>
+                    <Button Classes="toolbar-btn" Content="✕" FontSize="10" Padding="4,2"
+                            Command="{Binding RemovePageCommand}" ToolTip.Tip="Remove Page"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- Canvas area -->
+        <controls:GumpCanvasControl x:Name="GumpCanvas" DataContext="{Binding Canvas}">
+            <controls:GumpCanvasControl.ContextMenu>
+                <ContextMenu>
+                    <MenuItem Header="Cut" Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).CutSelectedCommand}" InputGesture="Ctrl+X"/>
+                    <MenuItem Header="Copy" Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).CopySelectedCommand}" InputGesture="Ctrl+C"/>
+                    <MenuItem Header="Paste" Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).PasteElementsCommand}" InputGesture="Ctrl+V"/>
+                    <MenuItem Header="Duplicate" Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).DuplicateSelectedCommand}" InputGesture="Ctrl+D"/>
+                    <Separator/>
+                    <MenuItem Header="Delete" Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).DeleteSelectedCommand}"/>
+                    <Separator/>
+                    <MenuItem Header="Bring to Front" Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).BringToFrontCommand}"/>
+                    <MenuItem Header="Send to Back" Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).SendToBackCommand}"/>
+                    <MenuItem Header="Bring Forward" Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).BringForwardCommand}"/>
+                    <MenuItem Header="Send Backward" Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).SendBackwardCommand}"/>
+                    <Separator/>
+                    <MenuItem Header="Group" Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).GroupSelectedCommand}" InputGesture="Ctrl+G"/>
+                    <MenuItem Header="Ungroup" Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).UngroupSelectedCommand}" InputGesture="Ctrl+Shift+G"/>
+                    <Separator/>
+                    <MenuItem Header="Select All" Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).SelectAllCommand}" InputGesture="Ctrl+A"/>
+                </ContextMenu>
+            </controls:GumpCanvasControl.ContextMenu>
+        </controls:GumpCanvasControl>
+    </DockPanel>
+</UserControl>

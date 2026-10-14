@@ -1,0 +1,119 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:GumpForge.App.ViewModels"
+             xmlns:controls="using:GumpForge.App.Controls"
+             xmlns:conv="using:GumpForge.App.Converters"
+             x:Class="GumpForge.App.Views.PropertiesView"
+             x:DataType="vm:MainWindowViewModel">
+
+    <DockPanel>
+        <Border DockPanel.Dock="Top" Classes="panel-header">
+            <TextBlock Text="⚙ Properties" FontWeight="Bold" FontSize="13" Foreground="#e94560"/>
+        </Border>
+        <!-- PR #1 fix (AkaMagician): auto scrollbar visibility -->
+        <ScrollViewer Padding="8" VerticalScrollBarVisibility="Auto">
+            <StackPanel Spacing="6">
+                <!-- Selected element properties -->
+                <StackPanel IsVisible="{Binding Selection.HasSingleSelection}" Spacing="4">
+                    <TextBlock Text="Selected Element" FontWeight="Bold" Foreground="#e94560" FontSize="12"/>
+                    <Grid ColumnDefinitions="65,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" >
+                        <TextBlock Grid.Row="0" Text="Type:" Foreground="#888" VerticalAlignment="Center" FontSize="11"/>
+                        <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding Selection.PrimarySelection.ElementType}" Foreground="#e94560" FontWeight="SemiBold" FontSize="11" VerticalAlignment="Center"/>
+
+                        <TextBlock Grid.Row="1" Text="Name:" Foreground="#888" VerticalAlignment="Center" FontSize="11" Margin="0,4,0,0"/>
+                        <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding Selection.PrimarySelection.Name}" FontSize="11" Background="#0a0a1a" Foreground="#ccc" BorderBrush="#333" Margin="0,4,0,0"/>
+
+                        <TextBlock Grid.Row="2" Text="X:" Foreground="#888" VerticalAlignment="Center" FontSize="11" Margin="0,4,0,0"
+                                   controls:DragScrubBehavior.Target="{Binding Selection.PrimarySelection}"
+                                   controls:DragScrubBehavior.Property="X" ToolTip.Tip="Drag to scrub X"/>
+                        <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding Selection.PrimarySelection.X}" FontSize="11" Background="#0a0a1a" Foreground="#ccc" BorderBrush="#333" Margin="0,4,0,0"/>
+
+                        <TextBlock Grid.Row="3" Text="Y:" Foreground="#888" VerticalAlignment="Center" FontSize="11" Margin="0,4,0,0"
+                                   controls:DragScrubBehavior.Target="{Binding Selection.PrimarySelection}"
+                                   controls:DragScrubBehavior.Property="Y" ToolTip.Tip="Drag to scrub Y"/>
+                        <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding Selection.PrimarySelection.Y}" FontSize="11" Background="#0a0a1a" Foreground="#ccc" BorderBrush="#333" Margin="0,4,0,0"/>
+
+                        <TextBlock Grid.Row="4" Text="Width:" Foreground="#888" VerticalAlignment="Center" FontSize="11" Margin="0,4,0,0"
+                                   controls:DragScrubBehavior.Target="{Binding Selection.PrimarySelection}"
+                                   controls:DragScrubBehavior.Property="Width" ToolTip.Tip="Drag to scrub Width"/>
+                        <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding Selection.PrimarySelection.Width}" FontSize="11" Background="#0a0a1a" Foreground="#ccc" BorderBrush="#333" Margin="0,4,0,0"/>
+
+                        <TextBlock Grid.Row="5" Text="Height:" Foreground="#888" VerticalAlignment="Center" FontSize="11" Margin="0,4,0,0"
+                                   controls:DragScrubBehavior.Target="{Binding Selection.PrimarySelection}"
+                                   controls:DragScrubBehavior.Property="Height" ToolTip.Tip="Drag to scrub Height"/>
+                        <TextBox Grid.Row="5" Grid.Column="1" Text="{Binding Selection.PrimarySelection.Height}" FontSize="11" Background="#0a0a1a" Foreground="#ccc" BorderBrush="#333" Margin="0,4,0,0"/>
+                    </Grid>
+
+                    <!-- Color tag picker -->
+                    <StackPanel Orientation="Horizontal" Spacing="4" Margin="0,6,0,0">
+                        <TextBlock Text="Tag:" Foreground="#888" FontSize="10" VerticalAlignment="Center"/>
+                        <Border Width="10" Height="10" CornerRadius="5"
+                                Background="{Binding Selection.PrimarySelection.ColorTag, Converter={x:Static conv:ColorTagToBrushConverter.Instance}}"
+                                VerticalAlignment="Center"/>
+                        <ComboBox SelectedItem="{Binding Selection.PrimarySelection.ColorTag}"
+                                  FontSize="10" Background="#0a0a1a" Foreground="#ccc" BorderBrush="#333"
+                                  MinWidth="80" MaxHeight="24" Padding="4,2">
+                            <ComboBoxItem Content="None" Tag=""/>
+                            <ComboBoxItem Content="🔴 Red" Tag="#e94560"/>
+                            <ComboBoxItem Content="🟢 Green" Tag="#2ed573"/>
+                            <ComboBoxItem Content="🔵 Blue" Tag="#54a0ff"/>
+                            <ComboBoxItem Content="🟡 Yellow" Tag="#ffa502"/>
+                            <ComboBoxItem Content="🟣 Purple" Tag="#a55eea"/>
+                            <ComboBoxItem Content="⚪ White" Tag="#ffffff"/>
+                        </ComboBox>
+                    </StackPanel>
+
+                    <!-- Type-specific properties -->
+                    <TextBlock Text="Type Properties" FontWeight="Bold" Foreground="#a0a" FontSize="11" Margin="0,6,0,2"/>
+                    <ItemsControl ItemsSource="{Binding Properties.ElementProperties}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Grid ColumnDefinitions="65,*" Margin="0,2">
+                                    <TextBlock Text="{Binding Label}" Foreground="#888" FontSize="10" VerticalAlignment="Center"/>
+                                    <TextBox Grid.Column="1" Text="{Binding Value, Mode=TwoWay}" FontSize="10"
+                                             Background="#0a0a1a" Foreground="#e94560" BorderBrush="#333"
+                                             FontFamily="Consolas, monospace"/>
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <Border Height="1" Background="#333" Margin="0,4"/>
+                </StackPanel>
+
+                <!-- Document properties -->
+                <TextBlock Text="Document Settings" FontWeight="Bold" Foreground="#ccc" FontSize="12"/>
+                <Grid ColumnDefinitions="80,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" >
+                    <TextBlock Grid.Row="0" Text="Class:" Foreground="#888" VerticalAlignment="Center" FontSize="11"/>
+                    <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding Document.GumpClassName}" FontSize="11" Background="#0a0a1a" Foreground="#ccc" BorderBrush="#333"/>
+
+                    <TextBlock Grid.Row="1" Text="Namespace:" Foreground="#888" VerticalAlignment="Center" FontSize="11" Margin="0,4,0,0"/>
+                    <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding Document.Namespace}" FontSize="11" Background="#0a0a1a" Foreground="#ccc" BorderBrush="#333" Margin="0,4,0,0"/>
+
+                    <TextBlock Grid.Row="2" Text="Gump X:" Foreground="#888" VerticalAlignment="Center" FontSize="11" Margin="0,4,0,0"/>
+                    <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding Document.GumpX}" FontSize="11" Background="#0a0a1a" Foreground="#ccc" BorderBrush="#333" Margin="0,4,0,0"/>
+
+                    <TextBlock Grid.Row="3" Text="Gump Y:" Foreground="#888" VerticalAlignment="Center" FontSize="11" Margin="0,4,0,0"/>
+                    <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding Document.GumpY}" FontSize="11" Background="#0a0a1a" Foreground="#ccc" BorderBrush="#333" Margin="0,4,0,0"/>
+
+                    <TextBlock Grid.Row="4" Text="Width:" Foreground="#888" VerticalAlignment="Center" FontSize="11" Margin="0,4,0,0"/>
+                    <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding Document.CanvasWidth}" FontSize="11" Background="#0a0a1a" Foreground="#ccc" BorderBrush="#333" Margin="0,4,0,0"/>
+
+                    <TextBlock Grid.Row="5" Text="Height:" Foreground="#888" VerticalAlignment="Center" FontSize="11" Margin="0,4,0,0"/>
+                    <TextBox Grid.Row="5" Grid.Column="1" Text="{Binding Document.CanvasHeight}" FontSize="11" Background="#0a0a1a" Foreground="#ccc" BorderBrush="#333" Margin="0,4,0,0"/>
+                </Grid>
+
+                <Border Height="1" Background="#333" Margin="0,8"/>
+
+                <TextBlock Text="Behavior Flags" FontWeight="Bold" Foreground="#ccc" FontSize="12"/>
+                <CheckBox Content="Draggable" IsChecked="{Binding Document.IsDraggable}" Foreground="#999" FontSize="11"/>
+                <CheckBox Content="Closable" IsChecked="{Binding Document.IsClosable}" Foreground="#999" FontSize="11"/>
+                <CheckBox Content="Disposable" IsChecked="{Binding Document.IsDisposable}" Foreground="#999" FontSize="11"/>
+                <CheckBox Content="Resizable" IsChecked="{Binding Document.IsResizable}" Foreground="#999" FontSize="11"/>
+
+                <!-- PR #1 fix (AkaMagician): spacer ensures last controls scroll into view -->
+                <Border Height="28" Background="Transparent"/>
+            </StackPanel>
+        </ScrollViewer>
+    </DockPanel>
+</UserControl>

@@ -56,6 +56,9 @@ public class ScriptVariable
 
     /// <summary>Current test value set by the user.</summary>
     public string TestValue { get; set; } = string.Empty;
+
+    /// <summary>Known enum member names when Kind == VariableKind.Enum.</summary>
+    public List<string> EnumValues { get; set; } = [];
 }
 
 public enum VariableKind

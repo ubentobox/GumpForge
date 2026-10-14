@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="GumpForge.App.App"
              xmlns:local="using:GumpForge.App"
+             xmlns:dock="using:Dock.Avalonia.Themes.Fluent"
              RequestedThemeVariant="Dark">
 
     <Application.DataTemplates>
@@ -11,5 +12,6 @@
     <Application.Styles>
         <FluentTheme />
         <StyleInclude Source="avares://AvaloniaEdit/Themes/Fluent/AvaloniaEdit.xaml" />
+        <dock:DockFluentTheme />
     </Application.Styles>
 </Application>

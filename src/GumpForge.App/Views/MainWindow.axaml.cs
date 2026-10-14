@@ -38,6 +38,10 @@ public partial class MainWindow : Window
         };
     }
 
+    private AssetBrowserView? AssetBrowser => AssetBrowserViewControl;
+    private CodePanelView? CodePanel => CodePanelViewControl;
+    private LayersView? Layers => LayersViewControl;
+
     /// <summary>
     /// Wire up named Tags menu items and other named controls to their handlers.
     /// </summary>
@@ -58,7 +62,7 @@ public partial class MainWindow : Window
             saveProfile2.Click += SaveProfile_Click;
 
         // Tag search box — Enter key adds the typed tag or first matching tag as a filter
-        if (this.FindControl<TextBox>("TagSearchBox") is { } searchBox)
+        if (AssetBrowser?.FindControl<TextBox>("TagSearchBox") is { } searchBox)
         {
             searchBox.KeyDown += TagSearchBox_KeyDown;
         }
@@ -73,7 +77,7 @@ public partial class MainWindow : Window
     /// <summary>
     /// When Enter is pressed in the tag search box, add the first matching tag as a filter.
     /// </summary>
-    private void TagSearchBox_KeyDown(object? sender, Avalonia.Input.KeyEventArgs e)
+    internal void TagSearchBox_KeyDown(object? sender, Avalonia.Input.KeyEventArgs e)
     {
         if (e.Key != Avalonia.Input.Key.Enter) return;
         if (DataContext is not MainWindowViewModel vm) return;
@@ -103,7 +107,7 @@ public partial class MainWindow : Window
     /// </summary>
     private void RebuildFilterTagBadges()
     {
-        var panel = this.FindControl<WrapPanel>("FilterTagBadgesPanel");
+        var panel = AssetBrowser?.FindControl<WrapPanel>("FilterTagBadgesPanel");
         if (panel is null) return;
 
         panel.Children.Clear();
@@ -152,7 +156,7 @@ public partial class MainWindow : Window
 
     private void InitializeCodeEditor()
     {
-        var editor = this.FindControl<TextEditor>("ServUoEditor");
+        var editor = CodePanel?.FindControl<TextEditor>("ServUoEditor");
         if (editor is null) return;
 
         // Initialize TextMate with Dark+ theme
@@ -190,7 +194,7 @@ public partial class MainWindow : Window
 
         foreach (var (name, property) in readOnlyEditors)
         {
-            var roEditor = this.FindControl<TextEditor>(name);
+            var roEditor = CodePanel?.FindControl<TextEditor>(name);
             if (roEditor is null) continue;
 
             // Apply TextMate highlighting
@@ -222,12 +226,21 @@ public partial class MainWindow : Window
                 if (args.PropertyName == nameof(vm.GeneratedCode))
                     editor.Text = vm.GeneratedCode ?? string.Empty;
 
+                if (args.PropertyName == nameof(vm.SelectedPlayerContext))
+                {
+                    var scriptList = CodePanel?.FindControl<ListBox>("ScriptFileList");
+                    if (scriptList is not null && scriptList.SelectedIndex >= 0)
+                    {
+                        ScriptFile_SelectionChanged(scriptList, null!);
+                    }
+                }
+
                 // Sync read-only editors
                 foreach (var (name, property) in readOnlyEditors)
                 {
                     if (args.PropertyName == property)
                     {
-                        var roEditor = this.FindControl<TextEditor>(name);
+                        var roEditor = CodePanel?.FindControl<TextEditor>(name);
                         if (roEditor is not null)
                         {
                             var value = typeof(MainWindowViewModel).GetProperty(property)?.GetValue(vm) as string;
@@ -262,7 +275,7 @@ public partial class MainWindow : Window
     /// <summary>
     /// Double-click on Asset Browser thumbnail places the gump on the canvas.
     /// </summary>
-    private void AssetBrowser_DoubleTapped(object? sender, TappedEventArgs e)
+    internal void AssetBrowser_DoubleTapped(object? sender, TappedEventArgs e)
     {
         if (DataContext is MainWindowViewModel vm && vm.AssetBrowser.SelectedThumbnail is not null)
         {
@@ -273,7 +286,7 @@ public partial class MainWindow : Window
     /// <summary>
     /// Copy the generated code to the system clipboard.
     /// </summary>
-    private async void CopyCode_Click(object? sender, RoutedEventArgs e)
+    internal async void CopyCode_Click(object? sender, RoutedEventArgs e)
     {
         if (DataContext is MainWindowViewModel vm && !string.IsNullOrEmpty(vm.GeneratedCode))
         {
@@ -288,7 +301,7 @@ public partial class MainWindow : Window
     /// <summary>
     /// Save display name when the text box loses focus.
     /// </summary>
-    private void AssetDisplayName_LostFocus(object? sender, RoutedEventArgs e)
+    internal void AssetDisplayName_LostFocus(object? sender, RoutedEventArgs e)
     {
         if (DataContext is MainWindowViewModel vm && sender is TextBox tb)
         {
@@ -299,11 +312,11 @@ public partial class MainWindow : Window
     /// <summary>
     /// Add a user tag to the currently selected asset, then refresh the metadata panel.
     /// </summary>
-    private void AddTag_Click(object? sender, RoutedEventArgs e)
+    internal void AddTag_Click(object? sender, RoutedEventArgs e)
     {
         if (DataContext is not MainWindowViewModel vm) return;
 
-        var input = this.FindControl<TextBox>("NewTagInput");
+        var input = AssetBrowser?.FindControl<TextBox>("NewTagInput");
         if (input is null || string.IsNullOrWhiteSpace(input.Text)) return;
 
         vm.AssetBrowser.AddTagCommand.Execute(input.Text);
@@ -314,11 +327,11 @@ public partial class MainWindow : Window
     /// <summary>
     /// Create a new collection.
     /// </summary>
-    private void CreateCollection_Click(object? sender, RoutedEventArgs e)
+    internal void CreateCollection_Click(object? sender, RoutedEventArgs e)
     {
         if (DataContext is not MainWindowViewModel vm) return;
 
-        var input = this.FindControl<TextBox>("NewCollectionInput");
+        var input = AssetBrowser?.FindControl<TextBox>("NewCollectionInput");
         if (input is null || string.IsNullOrWhiteSpace(input.Text)) return;
 
         vm.AssetBrowser.CreateCollectionCommand.Execute(input.Text);
@@ -332,10 +345,10 @@ public partial class MainWindow : Window
     /// Rebuilds the tag badges and collection checkboxes for the selected asset.
     /// Called whenever the selection changes or tags/collections are modified.
     /// </summary>
-    private void RefreshMetadataPanel()
+    internal void RefreshMetadataPanel()
     {
-        var tagPanel = this.FindControl<WrapPanel>("TagBadgesPanel");
-        var colPanel = this.FindControl<StackPanel>("CollectionCheckboxPanel");
+        var tagPanel = AssetBrowser?.FindControl<WrapPanel>("TagBadgesPanel");
+        var colPanel = AssetBrowser?.FindControl<StackPanel>("CollectionCheckboxPanel");
         if (tagPanel is null || colPanel is null) return;
 
         tagPanel.Children.Clear();
@@ -482,7 +495,7 @@ public partial class MainWindow : Window
     /// <summary>
     /// Clicking an element in the Layers panel selects it on the canvas.
     /// </summary>
-    private void LayerElement_SelectionChanged(object? sender, SelectionChangedEventArgs e)
+    internal void LayerElement_SelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
         if (DataContext is MainWindowViewModel vm && sender is ListBox lb && lb.SelectedItem is GumpElement el)
         {
@@ -495,7 +508,7 @@ public partial class MainWindow : Window
     /// <summary>
     /// Track pointer press on asset thumbnail to start drag.
     /// </summary>
-    private void AssetThumbnail_PointerPressed(object? sender, PointerPressedEventArgs e)
+    internal void AssetThumbnail_PointerPressed(object? sender, PointerPressedEventArgs e)
     {
         if (sender is Border border && border.DataContext is AssetThumbnail thumb)
         {
@@ -533,7 +546,7 @@ public partial class MainWindow : Window
 
         if (_isAssetDragging && _draggedThumbnail is not null && DataContext is MainWindowViewModel vm)
         {
-            var canvas = this.FindControl<GumpCanvasControl>("GumpCanvas");
+            var canvas = CanvasViewControl?.FindControl<GumpCanvasControl>("GumpCanvas");
             if (canvas is not null)
             {
                 var pos = e.GetPosition(canvas);
@@ -673,7 +686,7 @@ public partial class MainWindow : Window
         if (file is null) return;
 
         // Find the canvas control and render it
-        var canvas = this.FindControl<GumpCanvasControl>("GumpCanvas");
+        var canvas = CanvasViewControl?.FindControl<GumpCanvasControl>("GumpCanvas");
         if (canvas is null) return;
 
         // Render the control to a bitmap
@@ -740,11 +753,11 @@ public partial class MainWindow : Window
     /// <summary>
     /// Bulk add a tag to ALL selected assets (multi-select).
     /// </summary>
-    private void BulkAddTag_Click(object? sender, RoutedEventArgs e)
+    internal void BulkAddTag_Click(object? sender, RoutedEventArgs e)
     {
         if (DataContext is not MainWindowViewModel vm) return;
 
-        var input = this.FindControl<TextBox>("NewTagInput");
+        var input = AssetBrowser?.FindControl<TextBox>("NewTagInput");
         if (input is null || string.IsNullOrWhiteSpace(input.Text)) return;
 
         vm.AssetBrowser.BulkAddTagCommand.Execute(input.Text);
@@ -758,7 +771,7 @@ public partial class MainWindow : Window
     /// <summary>
     /// Sync the SelectedThumbnails collection when multi-selection changes.
     /// </summary>
-    private void AssetBrowser_SelectionChanged(object? sender, SelectionChangedEventArgs e)
+    internal void AssetBrowser_SelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
         if (DataContext is not MainWindowViewModel vm) return;
         if (sender is not ListBox lb) return;
@@ -771,7 +784,7 @@ public partial class MainWindow : Window
         }
 
         // Update count label
-        var countLabel = this.FindControl<TextBlock>("SelectedCountLabel");
+        var countLabel = AssetBrowser?.FindControl<TextBlock>("SelectedCountLabel");
         if (countLabel is not null)
         {
             var count = vm.AssetBrowser.SelectedThumbnails.Count;
@@ -890,12 +903,13 @@ public partial class MainWindow : Window
 
     private GumpForge.ScriptAnalysis.ScriptIndexer? _scriptIndexer;
     private List<GumpForge.ScriptAnalysis.IndexedScript> _indexedScripts = [];
+    private List<GumpForge.ScriptAnalysis.IndexedScript> _filteredScripts = [];
     private GumpForge.ScriptAnalysis.RoslynGumpAnalyzer _gumpAnalyzer = new();
 
     /// <summary>
     /// Opens a folder picker for the server's Scripts directory and scans for gump scripts.
     /// </summary>
-    private async void OpenScriptsFolder_Click(object? sender, RoutedEventArgs e)
+    internal async void OpenScriptsFolder_Click(object? sender, RoutedEventArgs e)
     {
         var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
         {
@@ -906,8 +920,8 @@ public partial class MainWindow : Window
         if (folders.Count == 0) return;
 
         var path = folders[0].Path.LocalPath;
-        var statusLabel = this.FindControl<TextBlock>("ScriptScanStatus");
-        var scriptList = this.FindControl<ListBox>("ScriptFileList");
+        var statusLabel = CodePanel?.FindControl<TextBlock>("ScriptScanStatus");
+        var scriptList = CodePanel?.FindControl<ListBox>("ScriptFileList");
 
         if (statusLabel is not null) statusLabel.Text = "Scanning...";
 
@@ -928,19 +942,22 @@ public partial class MainWindow : Window
             statusLabel.Text = $"✅ Found {_indexedScripts.Count} gump scripts in {Path.GetFileName(path)}";
 
         // Update tab badge
-        var badge = this.FindControl<Border>("ScriptCountBadge");
-        var label = this.FindControl<TextBlock>("ScriptCountLabel");
+        var badge = CodePanel?.FindControl<Border>("ScriptCountBadge");
+        var label = CodePanel?.FindControl<TextBlock>("ScriptCountLabel");
         if (badge is not null && label is not null)
         {
             badge.IsVisible = _indexedScripts.Count > 0;
             label.Text = _indexedScripts.Count.ToString();
         }
 
-        // Populate the list
-        if (scriptList is not null)
+        // Reset query text when opening a new folder to start fresh
+        var searchTextBox = CodePanel?.FindControl<TextBox>("ScriptSearchTextBox");
+        if (searchTextBox is not null)
         {
-            scriptList.ItemsSource = _indexedScripts.Select(s => s.DisplayName).ToList();
+            searchTextBox.Text = string.Empty;
         }
+
+        FilterScripts();
 
         // Store scripts path on profile
         if (DataContext is MainWindowViewModel vm && vm.ActiveProfile is not null)
@@ -952,14 +969,21 @@ public partial class MainWindow : Window
     /// <summary>
     /// When a script file is selected, run Roslyn analysis and display the results.
     /// </summary>
-    private void ScriptFile_SelectionChanged(object? sender, SelectionChangedEventArgs e)
+    internal void ScriptFile_SelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
-        if (sender is not ListBox lb || lb.SelectedIndex < 0) return;
-        if (lb.SelectedIndex >= _indexedScripts.Count) return;
+        if (sender is not ListBox lb) return;
 
-        var script = _indexedScripts[lb.SelectedIndex];
-        var header = this.FindControl<TextBlock>("ScriptAnalysisHeader");
-        var panel = this.FindControl<StackPanel>("ScriptAnalysisPanel");
+        var header = CodePanel?.FindControl<TextBlock>("ScriptAnalysisHeader");
+        var panel = CodePanel?.FindControl<StackPanel>("ScriptAnalysisPanel");
+
+        if (lb.SelectedIndex < 0 || lb.SelectedIndex >= _filteredScripts.Count)
+        {
+            if (header is not null) header.Text = "Select a script to analyze";
+            if (panel is not null) panel.Children.Clear();
+            return;
+        }
+
+        var script = _filteredScripts[lb.SelectedIndex];
 
         if (header is null || panel is null) return;
 
@@ -999,6 +1023,56 @@ public partial class MainWindow : Window
                 TextWrapping = Avalonia.Media.TextWrapping.Wrap
             });
         }
+    }
+
+    internal void ScriptSearch_TextChanged(object? sender, TextChangedEventArgs e)
+    {
+        FilterScripts();
+    }
+
+    internal void SearchOption_Changed(object? sender, RoutedEventArgs e)
+    {
+        FilterScripts();
+    }
+
+    private void FilterScripts()
+    {
+        var searchTextBox = CodePanel?.FindControl<TextBox>("ScriptSearchTextBox");
+        var filenameCheckbox = CodePanel?.FindControl<CheckBox>("SearchFilenameCheckbox");
+        var contentCheckbox = CodePanel?.FindControl<CheckBox>("SearchContentCheckbox");
+        var scriptList = CodePanel?.FindControl<ListBox>("ScriptFileList");
+
+        if (searchTextBox is null || scriptList is null) return;
+
+        string query = searchTextBox.Text?.Trim() ?? string.Empty;
+
+        if (string.IsNullOrEmpty(query))
+        {
+            _filteredScripts = new List<GumpForge.ScriptAnalysis.IndexedScript>(_indexedScripts);
+        }
+        else
+        {
+            bool searchFilename = filenameCheckbox?.IsChecked ?? false;
+            bool searchContent = contentCheckbox?.IsChecked ?? false;
+
+            _filteredScripts = _indexedScripts.Where(s =>
+            {
+                bool match = false;
+                if (searchFilename && s.FileName.Contains(query, StringComparison.OrdinalIgnoreCase))
+                {
+                    match = true;
+                }
+                if (searchContent && s.Content.Contains(query, StringComparison.OrdinalIgnoreCase))
+                {
+                    match = true;
+                }
+                return match;
+            }).ToList();
+        }
+
+        // Reset selection before updating ItemsSource to avoid firing SelectionChanged with invalid indices
+        scriptList.SelectedIndex = -1;
+        scriptList.ItemsSource = _filteredScripts.Select(s => s.DisplayName).ToList();
     }
 
     /// <summary>
@@ -1063,25 +1137,31 @@ public partial class MainWindow : Window
 
                 // Auto-populate with active Player Context values instead of "(mock)"
                 string defaultValue = v.DefaultValue;
-                if (string.IsNullOrEmpty(defaultValue) || defaultValue == "(mock)")
+                var mainVmForDefault = this.DataContext as GumpForge.App.ViewModels.MainWindowViewModel;
+                if (mainVmForDefault?.SelectedPlayerContext != null)
                 {
-                    var mainVm = this.DataContext as GumpForge.App.ViewModels.MainWindowViewModel;
-                    if (mainVm?.SelectedPlayerContext != null)
+                    var directVar = mainVmForDefault.SelectedPlayerContext.Variables.FirstOrDefault(x => x.Name.Equals(v.Name, StringComparison.OrdinalIgnoreCase));
+                    if (directVar != null && !string.IsNullOrEmpty(directVar.Value))
+                    {
+                        defaultValue = directVar.Value;
+                    }
+                    else if (string.IsNullOrEmpty(defaultValue) || defaultValue == "(mock)" || defaultValue == "Player" || defaultValue == "Item")
                     {
                         var tName = v.TypeName.ToLowerInvariant();
                         var pName = v.Name.ToLowerInvariant();
 
-                        if (tName.Contains("mobile") || tName.Contains("player") || pName == "from" || pName == "owner")
+                        if (tName.Contains("mobile") || tName.Contains("player") || pName == "from" || pName == "owner" || pName == "m_from" || pName == "state")
                         {
-                            defaultValue = mainVm.SelectedPlayerContext.Name;
+                            defaultValue = mainVmForDefault.SelectedPlayerContext.Name;
                         }
                         else if (tName.Contains("item") || pName.Contains("item"))
                         {
-                            var itemVar = mainVm.SelectedPlayerContext.Variables.FirstOrDefault(x => x.Name.Equals("ItemName", StringComparison.OrdinalIgnoreCase));
+                            var itemVar = mainVmForDefault.SelectedPlayerContext.Variables.FirstOrDefault(x => x.Name.Equals("ItemName", StringComparison.OrdinalIgnoreCase));
                             defaultValue = itemVar != null ? itemVar.Value : "Item";
                         }
                     }
                 }
+                if (defaultValue == "(mock)") defaultValue = "";
 
                 // Test input control
                 switch (v.Kind)
@@ -1096,6 +1176,40 @@ public partial class MainWindow : Window
                         };
                         varPanel.Children.Add(cb);
                         inputControls[v.Name] = cb;
+                        break;
+
+                    case GumpForge.ScriptAnalysis.VariableKind.Enum:
+                        if (v.EnumValues.Count > 0)
+                        {
+                            var selectedEnum = v.EnumValues.FirstOrDefault(ev =>
+                                ev.Equals(defaultValue, StringComparison.OrdinalIgnoreCase) ||
+                                defaultValue.EndsWith("." + ev, StringComparison.OrdinalIgnoreCase)) ?? v.EnumValues[0];
+                            var combo = new ComboBox
+                            {
+                                ItemsSource = v.EnumValues,
+                                SelectedItem = selectedEnum,
+                                MinWidth = 140,
+                                FontSize = 10,
+                                Background = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#0a0a1a")),
+                                Foreground = Avalonia.Media.Brushes.White,
+                                BorderBrush = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#333"))
+                            };
+                            varPanel.Children.Add(combo);
+                            inputControls[v.Name] = combo;
+                        }
+                        else
+                        {
+                            var enumBox = new TextBox
+                            {
+                                Text = defaultValue,
+                                Width = 120, FontSize = 10,
+                                Background = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#0a0a1a")),
+                                Foreground = Avalonia.Media.Brushes.White,
+                                BorderBrush = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#333"))
+                            };
+                            varPanel.Children.Add(enumBox);
+                            inputControls[v.Name] = enumBox;
+                        }
                         break;
 
                     case GumpForge.ScriptAnalysis.VariableKind.Integer:
@@ -1293,6 +1407,10 @@ public partial class MainWindow : Window
                 {
                     context[kvp.Key] = (cb.IsChecked == true) ? "true" : "false";
                 }
+                else if (kvp.Value is ComboBox combo)
+                {
+                    context[kvp.Key] = combo.SelectedItem?.ToString() ?? "";
+                }
                 else if (kvp.Value is TextBox tb)
                 {
                     context[kvp.Key] = tb.Text ?? "";
@@ -1327,7 +1445,7 @@ public partial class MainWindow : Window
                     var mobileParameters = gump.Variables
                         .Where(v => v.TypeName.Contains("Mobile") || v.TypeName.Contains("Player") || v.Name.Equals("from", StringComparison.OrdinalIgnoreCase) || v.Name.Equals("owner", StringComparison.OrdinalIgnoreCase))
                         .Select(v => v.Name)
-                        .Concat(new[] { "from", "owner", "m_From", "m_Owner" })
+                        .Concat(new[] { "from", "owner", "m_From", "m_Owner", "state", "m_Beholder", "m_Beheld", "mobile", "player", "m_Mobile", "m_Player" })
                         .Distinct(StringComparer.OrdinalIgnoreCase);
 
                     foreach (var prefix in mobileParameters)
@@ -1341,14 +1459,23 @@ public partial class MainWindow : Window
                         foreach (var v in mainVm.SelectedPlayerContext.Variables)
                         {
                             parser.EvaluationContext[prefix + "." + v.Name] = v.Value;
+                            if (v.Name.StartsWith("Skills.", StringComparison.OrdinalIgnoreCase))
+                            {
+                                string skillSub = v.Name.Substring("Skills.".Length);
+                                int dotIdx = skillSub.IndexOf('.');
+                                string skillName = dotIdx > 0 ? skillSub.Substring(0, dotIdx) : skillSub;
+                                string propSuffix = dotIdx > 0 ? skillSub.Substring(dotIdx) : "";
+                                parser.EvaluationContext[$"{prefix}.Skills[SkillName.{skillName}]{propSuffix}"] = v.Value;
+                                parser.EvaluationContext[$"{prefix}.Skills.{skillName}{propSuffix}"] = v.Value;
+                            }
                         }
                     }
 
                     // Also support Item parameters
                     var itemParameters = gump.Variables
-                        .Where(v => v.TypeName.Contains("Item") || v.Name.Contains("item"))
+                        .Where(v => v.TypeName.Contains("Item") || v.Name.Contains("item", StringComparison.OrdinalIgnoreCase) || v.TypeName.Contains("Book") || v.TypeName.Contains("Container"))
                         .Select(v => v.Name)
-                        .Concat(new[] { "item", "target", "m_Item" })
+                        .Concat(new[] { "item", "target", "m_Item", "book", "m_Book", "container", "m_Container" })
                         .Distinct(StringComparer.OrdinalIgnoreCase);
 
                     var itemVar = mainVm.SelectedPlayerContext.Variables.FirstOrDefault(x => x.Name.Equals("ItemName", StringComparison.OrdinalIgnoreCase));
@@ -1372,12 +1499,18 @@ public partial class MainWindow : Window
 
                 foreach (var kvp in context)
                 {
-                    parser.EvaluationContext[kvp.Key] = kvp.Value;
+                    if (kvp.Value != "(mock)")
+                    {
+                        parser.EvaluationContext[kvp.Key] = kvp.Value;
+                    }
                 }
 
                 var result = parser.Parse(sourceCode);
                 if (result.Document != null && mainVm != null)
                 {
+                    result.Document.GumpClassName = gump.ClassName;
+                    mainVm.ResolveElementDimensions(result.Document);
+                    int elCount = result.Document.GetAllElements().Count();
                     mainVm.Document = result.Document;
                     mainVm.Document.PropertyChanged += (_, _) => mainVm.RegenerateCode();
                     mainVm.UndoStack.Clear();
@@ -1387,10 +1520,12 @@ public partial class MainWindow : Window
                     mainVm.Canvas.ActivePage = 0;
                     mainVm.Layers.Document = mainVm.Document;
                     mainVm.CodePanel.Document = mainVm.Document;
+                    mainVm.Title = $"GumpForge — {gump.ClassName}";
+                    mainVm.StatusMessage = $"Rendered {gump.ClassName} ({elCount} elements)";
 
                     mainVm.ForceRepaintCanvas();
                     mainVm.RegenerateCode();
-                    mainVm.LogSim(string.Format("Successfully compiled and rendered '{0}' to canvas.", gump.ClassName));
+                    mainVm.LogSim(string.Format("Successfully compiled and rendered '{0}' ({1} elements) to canvas.", gump.ClassName, elCount));
                 }
                 else if (result.Errors.Count > 0)
                 {

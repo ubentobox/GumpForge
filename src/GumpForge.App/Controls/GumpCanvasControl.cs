@@ -9,6 +9,7 @@ using GumpForge.App.Services;
 using GumpForge.Core.Commands;
 using GumpForge.Core.Models;
 using System.Globalization;
+using System.Text.RegularExpressions;
 
 namespace GumpForge.App.Controls;
 
@@ -246,6 +247,7 @@ public class GumpCanvasControl : Control
     private void RenderPageElements(DrawingContext context, GumpPage page, double zoom)
     {
         var mgr = AssetManager.Instance;
+        var alphaRegions = page.Elements.OfType<GumpAlphaRegion>().Where(a => a.IsVisible).ToList();
 
         foreach (var element in page.Elements)
         {
@@ -253,9 +255,9 @@ public class GumpCanvasControl : Control
 
             double ex = _offsetX + element.X * zoom;
             double ey = _offsetY + element.Y * zoom;
-            double ew = element.Width * zoom;
-            double eh = element.Height * zoom;
-            var elementRect = new Rect(ex, ey, Math.Max(ew, 20 * zoom), Math.Max(eh, 20 * zoom));
+            double ew = Math.Max(element.Width, 1) * zoom;
+            double eh = Math.Max(element.Height, 1) * zoom;
+            var elementRect = new Rect(ex, ey, ew, eh);
 
             var isSelected = _vm!.Selection.SelectedElements.Contains(element);
 
@@ -270,49 +272,61 @@ public class GumpCanvasControl : Control
                     }
                     break;
                 case GumpImage img:
-                    DrawGumpArt(context, img.GumpId, elementRect, "#2a4a3c", $"IMG 0x{img.GumpId:X4}", isSelected, mgr, zoom, img.Hue);
+                    DrawGumpArt(context, img.GumpId, ex, ey, elementRect, "#2a4a3c", $"IMG 0x{img.GumpId:X4}", isSelected, mgr, zoom, img.Hue);
                     break;
                 case GumpImageTiled tiled:
-                    DrawTiledGumpArt(context, tiled.GumpId, elementRect, isSelected, mgr, zoom);
+                {
+                    bool hasAlphaOverlay = alphaRegions.Any(a =>
+                        Math.Abs(a.X - tiled.X) <= 4 && Math.Abs(a.Y - tiled.Y) <= 4 &&
+                        Math.Abs(a.Width - tiled.Width) <= 8 && Math.Abs(a.Height - tiled.Height) <= 8)
+                        || tiled.GumpId == 2624;
+                    if (hasAlphaOverlay)
+                    {
+                        using (context.PushOpacity(0.55))
+                        {
+                            DrawTiledGumpArt(context, tiled.GumpId, elementRect, isSelected, mgr, zoom);
+                        }
+                    }
+                    else
+                    {
+                        DrawTiledGumpArt(context, tiled.GumpId, elementRect, isSelected, mgr, zoom);
+                    }
                     break;
+                }
                 case GumpButton btn:
-                    DrawGumpArt(context, btn.NormalId, elementRect, "#5c1a3a", $"BTN {btn.ButtonId}", isSelected, mgr, zoom);
+                    DrawGumpArt(context, btn.NormalId, ex, ey, elementRect, "#5c1a3a", $"BTN {btn.ButtonId}", isSelected, mgr, zoom);
                     break;
                 case GumpCheck chk:
-                    DrawGumpArt(context, chk.InactiveId, elementRect, "#3a3a1a", "☐ Check", isSelected, mgr, zoom);
+                    DrawGumpArt(context, chk.InitialState ? chk.ActiveId : chk.InactiveId, ex, ey, elementRect, "#3a3a1a", "☐ Check", isSelected, mgr, zoom);
                     break;
                 case GumpRadio radio:
-                    DrawGumpArt(context, radio.InactiveId, elementRect, "#3a3a1a", "◉ Radio", isSelected, mgr, zoom);
+                    DrawGumpArt(context, radio.InitialState ? radio.ActiveId : radio.InactiveId, ex, ey, elementRect, "#3a3a1a", "◉ Radio", isSelected, mgr, zoom);
                     break;
                 case GumpLabel label:
                     DrawLabelElement(context, ex, ey, zoom, label, isSelected);
                     break;
                 case GumpLabelCropped cropped:
-                    DrawElementBox(context, elementRect, "#3a3a1a", $"\"{cropped.Text}\"", isSelected);
+                    DrawCroppedLabelElement(context, elementRect, zoom, cropped, isSelected);
                     break;
                 case GumpHtml html:
-                    DrawHtmlElement(context, elementRect, html, isSelected, zoom);
+                    DrawHtmlElement(context, elementRect, html, isSelected, mgr, zoom);
                     break;
                 case GumpHtmlLocalized htmlLoc:
-                    var clilocText = mgr.GetClilocText(htmlLoc.ClilocId);
-                    var locLabel = clilocText is not null
-                        ? $"#{htmlLoc.ClilocId}: {(clilocText.Length > 40 ? clilocText[..40] + "…" : clilocText)}"
-                        : $"Cliloc #{htmlLoc.ClilocId}";
-                    DrawElementBox(context, elementRect, "#1a3a3a", locLabel, isSelected);
+                    DrawHtmlLocalizedElement(context, elementRect, htmlLoc, isSelected, mgr, zoom);
                     break;
                 case GumpAlphaRegion:
-                    var alphaFill = new SolidColorBrush(Color.FromArgb(60, 100, 100, 180));
-                    context.FillRectangle(alphaFill, elementRect);
-                    var alphaBorder = new Pen(new SolidColorBrush(Color.FromArgb(80, 150, 150, 255)), 1,
-                        new DashStyle([3, 3], 0));
-                    context.DrawRectangle(alphaBorder, elementRect);
-                    if (isSelected) DrawSelectedBorder(context, elementRect);
+                    if (isSelected)
+                    {
+                        var alphaFill = new SolidColorBrush(Color.FromArgb(40, 100, 100, 180));
+                        context.FillRectangle(alphaFill, elementRect);
+                        DrawSelectedBorder(context, elementRect);
+                    }
                     break;
                 case GumpTextEntry entry:
-                    DrawTextEntryElement(context, elementRect, entry, isSelected, zoom);
+                    DrawTextEntryElement(context, elementRect, entry, isSelected, mgr, zoom);
                     break;
                 case GumpItem item:
-                    DrawGumpArt(context, item.ItemId, elementRect, "#3a2a1a", $"Item 0x{item.ItemId:X4}", isSelected, mgr, zoom, item.Hue);
+                    DrawStaticItemArt(context, item.ItemId, ex, ey, elementRect, isSelected, mgr, zoom, item.Hue);
                     break;
                 case GumpGroup group:
                     // Draw group bounding box with dashed border
@@ -335,15 +349,15 @@ public class GumpCanvasControl : Control
                         if (!child.IsVisible) continue;
                         double cx = _offsetX + child.X * zoom;
                         double cy = _offsetY + child.Y * zoom;
-                        double cw = child.Width * zoom;
-                        double ch = child.Height * zoom;
-                        var childRect = new Rect(cx, cy, Math.Max(cw, 20 * zoom), Math.Max(ch, 20 * zoom));
+                        double cw = Math.Max(child.Width, 1) * zoom;
+                        double ch = Math.Max(child.Height, 1) * zoom;
+                        var childRect = new Rect(cx, cy, cw, ch);
                         var childSelected = _vm!.Selection.SelectedElements.Contains(child);
 
                         switch (child)
                         {
                             case GumpImage cImg:
-                                DrawGumpArt(context, cImg.GumpId, childRect, "#2a4a3c", $"IMG 0x{cImg.GumpId:X4}", childSelected, mgr, zoom);
+                                DrawGumpArt(context, cImg.GumpId, cx, cy, childRect, "#2a4a3c", $"IMG 0x{cImg.GumpId:X4}", childSelected, mgr, zoom, cImg.Hue);
                                 break;
                             case GumpBackground cBg:
                                 Draw9SliceBackground(context, cBg.GumpId, childRect, mgr, zoom);
@@ -354,7 +368,7 @@ public class GumpCanvasControl : Control
                                 }
                                 break;
                             case GumpButton cBtn:
-                                DrawGumpArt(context, cBtn.NormalId, childRect, "#5c1a3a", $"BTN {cBtn.ButtonId}", childSelected, mgr, zoom);
+                                DrawGumpArt(context, cBtn.NormalId, cx, cy, childRect, "#5c1a3a", $"BTN {cBtn.ButtonId}", childSelected, mgr, zoom);
                                 break;
                             case GumpLabel cLbl:
                                 DrawLabelElement(context, cx, cy, zoom, cLbl, childSelected);
@@ -429,20 +443,20 @@ public class GumpCanvasControl : Control
         double w = rect.Width;
         double h = rect.Height;
 
+        // Draw Center first so edges and corners overlap cleanly on small backgrounds
+        DrawTiledImageSegment(context, c, new Rect(x + wL, y + hT, Math.Max(0, w - wL - wR), Math.Max(0, h - hT - hB)), zoom);
+
+        // Draw Edges
+        DrawTiledImageSegment(context, t, new Rect(x + wTL, y, Math.Max(0, w - wTL - wTR), hT), zoom);
+        DrawTiledImageSegment(context, b, new Rect(x + wBL, y + h - hB, Math.Max(0, w - wBL - wBR), hB), zoom);
+        DrawTiledImageSegment(context, l, new Rect(x, y + hTL, wL, Math.Max(0, h - hTL - hBL)), zoom);
+        DrawTiledImageSegment(context, r, new Rect(x + w - wR, y + hTR, wR, Math.Max(0, h - hTR - hBR)), zoom);
+
         // Draw Corners
         context.DrawImage(tl, new Rect(x, y, wTL, hTL));
         context.DrawImage(tr, new Rect(x + w - wTR, y, wTR, hTR));
         context.DrawImage(bl, new Rect(x, y + h - hBL, wBL, hBL));
         context.DrawImage(br, new Rect(x + w - wBR, y + h - hBR, wBR, hBR));
-
-        // Draw Edges
-        DrawTiledImageSegment(context, t, new Rect(x + wTL, y, w - wTL - wTR, hT), zoom);
-        DrawTiledImageSegment(context, b, new Rect(x + wBL, y + h - hB, w - wBL - wBR, hB), zoom);
-        DrawTiledImageSegment(context, l, new Rect(x, y + hTL, wL, h - hTL - hBL), zoom);
-        DrawTiledImageSegment(context, r, new Rect(x + w - wR, y + hTR, wR, h - hTR - hBR), zoom);
-
-        // Draw Center
-        DrawTiledImageSegment(context, c, new Rect(x + wL, y + hT, w - wL - wR, h - hT - hB), zoom);
     }
 
     private void DrawTiledImageSegment(DrawingContext context, Avalonia.Media.Imaging.Bitmap bitmap, Rect destRect, double zoom)
@@ -451,6 +465,7 @@ public class GumpCanvasControl : Control
 
         double tileW = bitmap.Size.Width * zoom;
         double tileH = bitmap.Size.Height * zoom;
+        if (tileW <= 0 || tileH <= 0) return;
 
         using (context.PushClip(destRect))
         {
@@ -465,45 +480,74 @@ public class GumpCanvasControl : Control
     }
 
     /// <summary>
-    /// Draws a gump art bitmap if available, otherwise falls back to a colored box.
+    /// Draws a gump art bitmap at its native dimensions if available, otherwise falls back to a colored box.
     /// </summary>
-    private void DrawGumpArt(DrawingContext context, int gumpId, Rect rect, string fallbackColor,
+    private void DrawGumpArt(DrawingContext context, int gumpId, double ex, double ey, Rect fallbackRect, string fallbackColor,
         string label, bool selected, AssetManager mgr, double zoom, int hue = 0)
     {
         var bitmap = mgr.IsLoaded
             ? (hue > 0 ? mgr.GetHuedBitmap(gumpId, hue) : mgr.GetBitmap(gumpId))
             : null;
 
+        Rect drawRect;
         if (bitmap is not null)
         {
-            // Draw the actual gump art, scaled to fit the element rect
-            context.DrawImage(bitmap, rect);
+            // Always draw UO gump art at its exact native dimensions from gumpart.mul
+            drawRect = new Rect(ex, ey, bitmap.Size.Width * zoom, bitmap.Size.Height * zoom);
+            context.DrawImage(bitmap, drawRect);
         }
         else
         {
-            // Fallback: colored box with label
-            context.FillRectangle(new SolidColorBrush(Color.Parse(fallbackColor)), rect);
+            drawRect = new Rect(ex, ey, Math.Max(fallbackRect.Width, 20 * zoom), Math.Max(fallbackRect.Height, 20 * zoom));
+            context.FillRectangle(new SolidColorBrush(Color.Parse(fallbackColor)), drawRect);
+            var fallbackPen = new Pen(new SolidColorBrush(Color.Parse("#555")), 1);
+            context.DrawRectangle(fallbackPen, drawRect);
         }
 
-        // Always draw border and label overlay
-        var borderPen = new Pen(new SolidColorBrush(Color.Parse(selected ? "#e94560" : "#555")), selected ? 2 : 1);
-        context.DrawRectangle(borderPen, rect);
+        if (selected)
+        {
+            var borderPen = new Pen(new SolidColorBrush(Color.Parse("#e94560")), 2);
+            context.DrawRectangle(borderPen, drawRect);
+        }
 
-        // Label in corner
-        if (bitmap is null || selected)
+        if (bitmap is null)
         {
             var typeface = new Typeface("Inter, Segoe UI");
-            var fontSize = Math.Min(11, rect.Height / 2);
+            var fontSize = Math.Min(11, drawRect.Height / 2);
             if (fontSize > 5)
             {
                 var text = new FormattedText(label, CultureInfo.InvariantCulture,
                     FlowDirection.LeftToRight, typeface, fontSize,
-                    new SolidColorBrush(Color.Parse(selected ? "#fff" : "#bbb")));
-                double tx = rect.X + (rect.Width - text.Width) / 2;
-                double ty = rect.Y + (rect.Height - text.Height) / 2;
+                    new SolidColorBrush(Color.Parse("#bbb")));
+                double tx = drawRect.X + (drawRect.Width - text.Width) / 2;
+                double ty = drawRect.Y + (drawRect.Height - text.Height) / 2;
                 context.DrawText(text, new Point(tx, ty));
             }
         }
+    }
+
+    /// <summary>
+    /// Draws static item art from art.mul / artLegacyMUL.uop for GumpItem (AddItem).
+    /// </summary>
+    private void DrawStaticItemArt(DrawingContext context, int itemId, double ex, double ey, Rect fallbackRect,
+        bool selected, AssetManager mgr, double zoom, int hue = 0)
+    {
+        var bitmap = mgr.IsLoaded ? mgr.GetStaticArtBitmap(itemId, hue) : null;
+
+        if (bitmap is not null)
+        {
+            var drawRect = new Rect(ex, ey, bitmap.Size.Width * zoom, bitmap.Size.Height * zoom);
+            context.DrawImage(bitmap, drawRect);
+            if (selected)
+            {
+                var borderPen = new Pen(new SolidColorBrush(Color.Parse("#e94560")), 2);
+                context.DrawRectangle(borderPen, drawRect);
+            }
+            return;
+        }
+
+        // Fallback if art.mul is not available in the client folder
+        DrawGumpArt(context, itemId, ex, ey, fallbackRect, "#3a2a1a", $"Item 0x{itemId:X4}", selected, mgr, zoom, hue);
     }
 
     /// <summary>
@@ -522,10 +566,8 @@ public class GumpCanvasControl : Control
 
             if (srcW > 0 && srcH > 0)
             {
-                // Clip to element bounds
                 using (context.PushClip(rect))
                 {
-                    // Tile the image across the rect
                     for (double ty = rect.Top; ty < rect.Bottom; ty += srcH * zoom)
                     {
                         for (double tx = rect.Left; tx < rect.Right; tx += srcW * zoom)
@@ -534,7 +576,6 @@ public class GumpCanvasControl : Control
                             double drawH = Math.Min(srcH * zoom, rect.Bottom - ty);
                             var tileRect = new Rect(tx, ty, drawW, drawH);
 
-                            // For partial tiles at the edges, use a source rect
                             if (drawW < srcW * zoom || drawH < srcH * zoom)
                             {
                                 var srcRect = new Rect(0, 0, drawW / zoom, drawH / zoom);
@@ -551,88 +592,176 @@ public class GumpCanvasControl : Control
         }
         else
         {
-            // Fallback: colored box with tiled pattern indication
             context.FillRectangle(new SolidColorBrush(Color.Parse("#2a4a3c")), rect);
-
-            // Draw a subtle grid pattern to indicate tiling
-            var tilePen = new Pen(new SolidColorBrush(Color.FromArgb(60, 200, 200, 200)), 1,
-                new DashStyle([2, 2], 0));
-            double patternStep = 30 * zoom;
-            for (double x = rect.Left + patternStep; x < rect.Right; x += patternStep)
-                context.DrawLine(tilePen, new Point(x, rect.Top), new Point(x, rect.Bottom));
-            for (double y = rect.Top + patternStep; y < rect.Bottom; y += patternStep)
-                context.DrawLine(tilePen, new Point(rect.Left, y), new Point(rect.Right, y));
+            var fallbackPen = new Pen(new SolidColorBrush(Color.Parse("#555")), 1);
+            context.DrawRectangle(fallbackPen, rect);
         }
 
-        // Border and label
-        var borderPen = new Pen(new SolidColorBrush(Color.Parse(selected ? "#e94560" : "#555")), selected ? 2 : 1);
-        context.DrawRectangle(borderPen, rect);
-
-        if (bitmap is null || selected)
+        if (selected)
         {
-            var typeface = new Typeface("Inter, Segoe UI");
-            var fontSize = Math.Min(11, rect.Height / 2);
-            if (fontSize > 5)
+            var borderPen = new Pen(new SolidColorBrush(Color.Parse("#e94560")), 2);
+            context.DrawRectangle(borderPen, rect);
+        }
+    }
+
+    private void DrawHtmlElement(DrawingContext context, Rect rect, GumpHtml html, bool selected, AssetManager mgr, double zoom)
+    {
+        DrawFormattedUoHtml(context, rect, html.Text ?? string.Empty, html.HasBackground, html.HasScrollbar,
+            Color.FromRgb(220, 220, 210), selected, mgr, zoom);
+    }
+
+    private void DrawHtmlLocalizedElement(DrawingContext context, Rect rect, GumpHtmlLocalized htmlLoc, bool selected, AssetManager mgr, double zoom)
+    {
+        string rawText = mgr.GetClilocText(htmlLoc.ClilocId) ?? $"Cliloc #{htmlLoc.ClilocId}";
+        if (!string.IsNullOrEmpty(htmlLoc.Args))
+        {
+            var argParts = htmlLoc.Args.Split(['\t', '~'], StringSplitOptions.RemoveEmptyEntries);
+            for (int i = 0; i < argParts.Length; i++)
             {
-                var label = $"Tiled 0x{gumpId:X4}";
-                var text = new FormattedText(label, CultureInfo.InvariantCulture,
-                    FlowDirection.LeftToRight, typeface, fontSize,
-                    new SolidColorBrush(Color.Parse(selected ? "#fff" : "#bbb")));
-                double tx = rect.X + (rect.Width - text.Width) / 2;
-                double txy = rect.Y + (rect.Height - text.Height) / 2;
-                context.DrawText(text, new Point(tx, txy));
+                string part = argParts[i].Trim();
+                if (part.StartsWith('#') && int.TryParse(part.AsSpan(1), out int nestedCliloc))
+                {
+                    part = mgr.GetClilocText(nestedCliloc) ?? part;
+                }
+                rawText = Regex.Replace(rawText, $@"~{i + 1}_[^~]*~", part, RegexOptions.IgnoreCase);
             }
         }
+
+        Color defaultColor = AssetManager.ColorFromRgb555(htmlLoc.Color, Color.FromRgb(220, 220, 210));
+        DrawFormattedUoHtml(context, rect, rawText, htmlLoc.HasBackground, htmlLoc.HasScrollbar, defaultColor, selected, mgr, zoom);
     }
 
-    private void DrawHtmlElement(DrawingContext context, Rect rect, GumpHtml html, bool selected, double zoom)
+    private void DrawFormattedUoHtml(DrawingContext context, Rect rect, string rawHtml, bool hasBackground,
+        bool hasScrollbar, Color defaultTextColor, bool selected, AssetManager mgr, double zoom)
     {
-        // HTML region background
-        if (html.HasBackground)
-            context.FillRectangle(new SolidColorBrush(Color.Parse("#1a2a3a")), rect);
-        else
-            context.FillRectangle(new SolidColorBrush(Color.FromArgb(40, 30, 50, 70)), rect);
-
-        // Text preview
-        var typeface = new Typeface("Inter, Segoe UI");
-        var fontSize = Math.Min(11, rect.Height / 4);
-        if (fontSize > 5 && !string.IsNullOrEmpty(html.Text))
+        if (hasBackground)
         {
-            var preview = html.Text.Length > 60 ? html.Text[..60] + "…" : html.Text;
-            var text = new FormattedText(preview, CultureInfo.InvariantCulture,
-                FlowDirection.LeftToRight, typeface, fontSize,
-                new SolidColorBrush(Color.Parse("#aac")));
-            context.DrawText(text, new Point(rect.X + 4, rect.Y + 4));
+            if (mgr.IsLoaded && mgr.HasGump(9350))
+            {
+                Draw9SliceBackground(context, 9350, rect, mgr, zoom);
+            }
+            else
+            {
+                context.FillRectangle(new SolidColorBrush(Color.Parse("#d8d0c0")), rect);
+                var bgBorder = new Pen(new SolidColorBrush(Color.Parse("#5a5040")), 1 * zoom);
+                context.DrawRectangle(bgBorder, rect);
+            }
+            if (defaultTextColor == Color.FromRgb(220, 220, 210))
+                defaultTextColor = Color.FromRgb(20, 20, 20);
         }
 
-        // Scrollbar indicator
-        if (html.HasScrollbar)
+        double scrollbarWidth = hasScrollbar ? 14 * zoom : 0;
+        if (hasScrollbar && rect.Width > scrollbarWidth)
         {
-            var scrollRect = new Rect(rect.Right - 10, rect.Top + 2, 8, rect.Height - 4);
-            context.FillRectangle(new SolidColorBrush(Color.Parse("#2a3a4a")), scrollRect);
+            var scrollRect = new Rect(rect.Right - scrollbarWidth, rect.Top, scrollbarWidth, rect.Height);
+            context.FillRectangle(new SolidColorBrush(Color.FromArgb(140, 40, 35, 30)), scrollRect);
+            var thumbRect = new Rect(scrollRect.X + 2 * zoom, scrollRect.Y + 2 * zoom, Math.Max(2, scrollRect.Width - 4 * zoom), Math.Min(20 * zoom, Math.Max(4, scrollRect.Height - 4 * zoom)));
+            context.FillRectangle(new SolidColorBrush(Color.Parse("#8a7a6a")), thumbRect);
         }
 
-        var borderPen = new Pen(new SolidColorBrush(Color.Parse(selected ? "#e94560" : "#3a5a6a")), selected ? 2 : 1);
-        context.DrawRectangle(borderPen, rect);
+        if (!string.IsNullOrEmpty(rawHtml))
+        {
+            Color textColor = defaultTextColor;
+            TextAlignment alignment = TextAlignment.Left;
+            bool isBold = false;
+
+            // Check alignment tags
+            if (Regex.IsMatch(rawHtml, @"<\s*(CENTER|DIV\s+ALIGN\s*=\s*""?CENTER""?|P\s+ALIGN\s*=\s*""?CENTER""?)", RegexOptions.IgnoreCase))
+                alignment = TextAlignment.Center;
+            else if (Regex.IsMatch(rawHtml, @"<\s*(RIGHT|DIV\s+ALIGN\s*=\s*""?RIGHT""?|P\s+ALIGN\s*=\s*""?RIGHT""?)", RegexOptions.IgnoreCase))
+                alignment = TextAlignment.Right;
+
+            if (Regex.IsMatch(rawHtml, @"<\s*B\s*>", RegexOptions.IgnoreCase))
+                isBold = true;
+
+            // Check <BASEFONT COLOR=...> or <FONT COLOR=...>
+            var colorMatch = Regex.Match(rawHtml, @"COLOR\s*=\s*""?#?([0-9A-Fa-f]{6}|[A-Za-z]+)""?", RegexOptions.IgnoreCase);
+            if (colorMatch.Success)
+            {
+                string colorVal = colorMatch.Groups[1].Value;
+                if (colorVal.Length == 6 && uint.TryParse(colorVal, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out uint hexRgb))
+                {
+                    textColor = Color.FromUInt32(0xFF000000 | hexRgb);
+                }
+                else if (Color.TryParse(colorVal, out var namedColor))
+                {
+                    textColor = namedColor;
+                }
+            }
+
+            // Convert line breaks and strip tags
+            string cleanText = Regex.Replace(rawHtml, @"<\s*BR\s*/?\s*>", "\n", RegexOptions.IgnoreCase);
+            cleanText = Regex.Replace(cleanText, @"<\s*/?\s*P[^>]*>", "\n", RegexOptions.IgnoreCase);
+            cleanText = Regex.Replace(cleanText, @"<[^>]+>", string.Empty);
+            cleanText = cleanText
+                .Replace("&nbsp;", " ")
+                .Replace("&lt;", "<")
+                .Replace("&gt;", ">")
+                .Replace("&amp;", "&")
+                .Replace("&quot;", "\"")
+                .Trim('\r', '\n');
+
+            if (!string.IsNullOrEmpty(cleanText))
+            {
+                double pad = hasBackground ? 4 * zoom : 0;
+                double availWidth = Math.Max(10, rect.Width - scrollbarWidth - pad * 2);
+                var typeface = new Typeface("Inter, Segoe UI", FontStyle.Normal, isBold ? FontWeight.SemiBold : FontWeight.Normal);
+                double fontSize = Math.Max(8, 12 * zoom);
+
+                var ft = new FormattedText(cleanText, CultureInfo.InvariantCulture,
+                    FlowDirection.LeftToRight, typeface, fontSize,
+                    new SolidColorBrush(textColor))
+                {
+                    MaxTextWidth = availWidth,
+                    TextAlignment = alignment
+                };
+
+                using (context.PushClip(rect))
+                {
+                    if (!hasBackground)
+                    {
+                        var shadowFt = new FormattedText(cleanText, CultureInfo.InvariantCulture,
+                            FlowDirection.LeftToRight, typeface, fontSize,
+                            new SolidColorBrush(Color.FromArgb(180, 0, 0, 0)))
+                        {
+                            MaxTextWidth = availWidth,
+                            TextAlignment = alignment
+                        };
+                        context.DrawText(shadowFt, new Point(rect.X + pad + 1, rect.Y + pad + 1));
+                    }
+                    context.DrawText(ft, new Point(rect.X + pad, rect.Y + pad));
+                }
+            }
+        }
+
+        if (selected)
+        {
+            var borderPen = new Pen(new SolidColorBrush(Color.Parse("#e94560")), 2);
+            context.DrawRectangle(borderPen, rect);
+        }
     }
 
-    private void DrawTextEntryElement(DrawingContext context, Rect rect, GumpTextEntry entry, bool selected, double zoom)
+    private void DrawTextEntryElement(DrawingContext context, Rect rect, GumpTextEntry entry, bool selected, AssetManager mgr, double zoom)
     {
-        // Input field look
-        context.FillRectangle(new SolidColorBrush(Color.Parse("#0a0a1a")), rect);
-        var borderPen = new Pen(new SolidColorBrush(Color.Parse(selected ? "#e94560" : "#3a3a5a")), selected ? 2 : 1);
-        context.DrawRectangle(borderPen, rect);
-
-        // Initial text or placeholder
-        var typeface = new Typeface("Inter, Segoe UI");
-        var fontSize = Math.Min(12, rect.Height - 4);
-        if (fontSize > 5)
+        if (selected)
         {
-            var displayText = string.IsNullOrEmpty(entry.InitialText) ? $"[Entry {entry.EntryId}]" : entry.InitialText;
+            var borderPen = new Pen(new SolidColorBrush(Color.Parse("#e94560")), 2);
+            context.DrawRectangle(borderPen, rect);
+        }
+
+        var typeface = new Typeface("Inter, Segoe UI");
+        double fontSize = Math.Max(8, 12 * zoom);
+        var displayText = string.IsNullOrEmpty(entry.InitialText) ? string.Empty : entry.InitialText;
+        if (!string.IsNullOrEmpty(displayText))
+        {
+            Color textColor = mgr.GetHueColor(entry.Hue, Color.FromRgb(225, 225, 215));
             var text = new FormattedText(displayText, CultureInfo.InvariantCulture,
                 FlowDirection.LeftToRight, typeface, fontSize,
-                new SolidColorBrush(Color.Parse(string.IsNullOrEmpty(entry.InitialText) ? "#555" : "#ccc")));
-            context.DrawText(text, new Point(rect.X + 4, rect.Y + (rect.Height - text.Height) / 2));
+                new SolidColorBrush(textColor));
+            using (context.PushClip(rect))
+            {
+                context.DrawText(text, new Point(rect.X, rect.Y));
+            }
         }
     }
 
@@ -656,31 +785,55 @@ public class GumpCanvasControl : Control
         }
     }
 
+    private void DrawCroppedLabelElement(DrawingContext context, Rect rect, double zoom, GumpLabelCropped cropped, bool selected)
+    {
+        var mgr = AssetManager.Instance;
+        var typeface = new Typeface("Inter, Segoe UI");
+        var displayText = cropped.Text ?? string.Empty;
+        double fontSize = Math.Max(8, 12 * zoom);
+
+        if (!string.IsNullOrEmpty(displayText))
+        {
+            Color textColor = selected ? Color.Parse("#e94560") : mgr.GetHueColor(cropped.Hue, Color.FromRgb(225, 225, 215));
+            var shadow = new FormattedText(displayText, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+                typeface, fontSize, new SolidColorBrush(Color.FromArgb(180, 0, 0, 0)));
+            var text = new FormattedText(displayText, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+                typeface, fontSize, new SolidColorBrush(textColor));
+
+            using (context.PushClip(rect))
+            {
+                context.DrawText(shadow, new Point(rect.X + 1, rect.Y + 1));
+                context.DrawText(text, new Point(rect.X, rect.Y));
+            }
+        }
+
+        if (selected)
+        {
+            DrawSelectedBorder(context, rect);
+        }
+    }
+
     private void DrawLabelElement(DrawingContext context, double x, double y, double zoom, GumpLabel label, bool selected)
     {
         var mgr = AssetManager.Instance;
         var typeface = new Typeface("Inter, Segoe UI");
-        var displayText = string.IsNullOrEmpty(label.Text) ? "(empty)" : label.Text;
+        var displayText = string.IsNullOrEmpty(label.Text) ? string.Empty : label.Text;
+        if (string.IsNullOrEmpty(displayText) && !selected) return;
+        if (string.IsNullOrEmpty(displayText)) displayText = "(empty)";
 
-        // Use UO font metrics for sizing when available
-        double fontSize = 13 * zoom;
-        if (mgr.HasFonts)
-        {
-            int fontId = label.Hue > 0 ? 0 : 0; // UO uses font 0 by default for labels
-            int measuredW = mgr.MeasureTextWidth(fontId, displayText);
-            int measuredH = mgr.GetFontHeight(fontId);
+        double fontSize = Math.Max(8, 12 * zoom);
+        Color textColor = selected ? Color.Parse("#e94560") : mgr.GetHueColor(label.Hue, Color.FromRgb(225, 225, 215));
 
-            // Update element dimensions if they're still default
-            if (label.Width == 0 && measuredW > 0)
-                label.Width = measuredW;
-            if (label.Height == 0 && measuredH > 0)
-                label.Height = measuredH;
-        }
+        var shadow = new FormattedText(displayText,
+            CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+            typeface, fontSize,
+            new SolidColorBrush(Color.FromArgb(180, 0, 0, 0)));
+        context.DrawText(shadow, new Point(x + 1, y + 1));
 
         var text = new FormattedText(displayText,
             CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
             typeface, fontSize,
-            new SolidColorBrush(Color.Parse(selected ? "#e94560" : "#ddd")));
+            new SolidColorBrush(textColor));
         context.DrawText(text, new Point(x, y));
 
         if (selected)
@@ -989,16 +1142,18 @@ public class GumpCanvasControl : Control
 
             if (!altHeld)
             {
-                var page = _vm.Document.Pages.FirstOrDefault(p => p.PageNumber == 0);
-                if (page is not null)
-                {
-                    int w = _dragTarget.Width;
-                    int h = _dragTarget.Height;
-                    int cx = newX + w / 2;
-                    int cy = newY + h / 2;
-                    int right = newX + w;
-                    int bottom = newY + h;
+                var pages = _vm.Document.Pages
+                    .Where(p => p.PageNumber == 0 || p.PageNumber == _vm.ActivePage)
+                    .ToList();
+                int w = _dragTarget.Width;
+                int h = _dragTarget.Height;
+                int cx = newX + w / 2;
+                int cy = newY + h / 2;
+                int right = newX + w;
+                int bottom = newY + h;
 
+                foreach (var page in pages)
+                {
                     foreach (var other in page.Elements)
                     {
                         if (other == _dragTarget || !other.IsVisible) continue;
@@ -1114,15 +1269,18 @@ public class GumpCanvasControl : Control
         {
             double zoom = _vm.Zoom;
             var elements = new List<GumpElement>();
-            var page = _vm.Document.Pages.FirstOrDefault(p => p.PageNumber == 0);
-            if (page is not null)
+            var pages = _vm.Document.Pages
+                .Where(p => p.PageNumber == 0 || p.PageNumber == _vm.ActivePage)
+                .ToList();
+            foreach (var page in pages)
             {
                 foreach (var el in page.Elements)
                 {
+                    if (!el.IsVisible) continue;
                     double ex = _offsetX + el.X * zoom;
                     double ey = _offsetY + el.Y * zoom;
-                    double ew = Math.Max(el.Width * zoom, 20 * zoom);
-                    double eh = Math.Max(el.Height * zoom, 20 * zoom);
+                    double ew = Math.Max(el.Width * zoom, 12 * zoom);
+                    double eh = Math.Max(el.Height * zoom, 12 * zoom);
                     var elRect = new Rect(ex, ey, ew, eh);
                     if (_marqueeRect.Intersects(elRect))
                         elements.Add(el);

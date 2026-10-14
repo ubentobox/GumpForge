@@ -69,11 +69,17 @@ public class HuesReader
         }
     }
 
-    /// <summary>Get a hue by its ID (1-based in game, 0-based here).</summary>
+    /// <summary>Returns true if the UO partial-hue flag (0x8000) is set on the hue ID.</summary>
+    public static bool IsPartialHue(int hueId) => (hueId & 0x8000) != 0;
+
+    /// <summary>Get a hue by its ID (1-based in game, 0-based here; masks 0x8000 partial flag).</summary>
     public HueEntry? GetHue(int hueId)
     {
+        int cleanId = hueId & 0x3FFF;
+        if (cleanId <= 0) return null;
+
         // Game uses 1-based hue IDs; index 0 = hue 1
-        int index = hueId - 1;
+        int index = cleanId - 1;
         if (index >= 0 && index < _hues.Count)
             return _hues[index];
         return null;

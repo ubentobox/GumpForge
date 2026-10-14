@@ -1,0 +1,211 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:GumpForge.App.ViewModels"
+             xmlns:conv="using:GumpForge.App.Converters"
+             x:Class="GumpForge.App.Views.AssetBrowserView"
+             x:DataType="vm:MainWindowViewModel">
+
+    <DockPanel>
+        <Border DockPanel.Dock="Top" Classes="panel-header">
+            <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Text="🎨 Asset Browser" FontWeight="Bold" FontSize="13" Foreground="#e94560"/>
+                <TextBlock Grid.Column="1" Text="{Binding AssetBrowser.TotalAssets, StringFormat={}{0} assets}" Foreground="#666" FontSize="11" VerticalAlignment="Center"/>
+            </Grid>
+        </Border>
+
+        <!-- Filter controls -->
+        <Border DockPanel.Dock="Top" Padding="6,4" Background="#16213e">
+            <StackPanel Spacing="4">
+                <TextBox PlaceholderText="Search by ID, name, tag..." Text="{Binding AssetBrowser.FilterText}" FontSize="11" Background="#0a0a1a" Foreground="#ccc" BorderBrush="#333"/>
+                <Grid ColumnDefinitions="*,Auto,*">
+                    <TextBox PlaceholderText="From" Text="{Binding AssetBrowser.FilterIdStart}" FontSize="10" Background="#0a0a1a" Foreground="#ccc" BorderBrush="#333"/>
+                    <TextBlock Grid.Column="1" Text=" — " Foreground="#666" VerticalAlignment="Center" Margin="2,0"/>
+                    <TextBox Grid.Column="2" PlaceholderText="To" Text="{Binding AssetBrowser.FilterIdEnd}" FontSize="10" Background="#0a0a1a" Foreground="#ccc" BorderBrush="#333"/>
+                </Grid>
+
+                <!-- Multi-tag filter: search + add -->
+                <Grid ColumnDefinitions="*,Auto">
+                    <TextBox Name="TagSearchBox" PlaceholderText="Search tags..."
+                             Text="{Binding AssetBrowser.TagSearchText}"
+                             FontSize="10" Background="#0a0a1a" Foreground="#aad6a5" BorderBrush="#333"/>
+                    <Button Grid.Column="1" Content="✕" FontSize="9" Padding="4,2" Margin="2,0,0,0"
+                            Background="#333" Foreground="#f66" CornerRadius="3"
+                            Command="{Binding AssetBrowser.ClearFilterTagsCommand}"
+                            ToolTip.Tip="Clear all tag filters"/>
+                </Grid>
+
+                <!-- Active filter tag badges (built in code-behind) -->
+                <WrapPanel Name="FilterTagBadgesPanel"/>
+
+                <!-- AND/OR toggle + checkboxes -->
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <StackPanel Orientation="Horizontal" Spacing="0">
+                        <RadioButton GroupName="TagMode" Content="AND" FontSize="9" Padding="4,1"
+                                     IsChecked="{Binding AssetBrowser.FilterTagsRequireAll}"
+                                     Foreground="#aad6a5"
+                                     ToolTip.Tip="Assets must have ALL selected tags"/>
+                        <RadioButton GroupName="TagMode" Content="OR" FontSize="9" Padding="4,1"
+                                     Foreground="#a5c8d6"
+                                     ToolTip.Tip="Assets must have ANY selected tag"/>
+                    </StackPanel>
+                    <CheckBox Content="Untagged" IsChecked="{Binding AssetBrowser.ShowUntaggedOnly}" Foreground="#999" FontSize="10"
+                              ToolTip.Tip="Show only assets with no tags"/>
+                    <CheckBox Content="Changed" IsChecked="{Binding AssetBrowser.ShowChangedOnly}" Foreground="#e9a045" FontSize="10"
+                              ToolTip.Tip="Show only NEW or CHANGED assets"/>
+                </StackPanel>
+
+                <CheckBox Content="Custom only" IsChecked="{Binding AssetBrowser.ShowCustomOnly}" Foreground="#999" FontSize="11"/>
+            </StackPanel>
+        </Border>
+
+        <!-- Import + Place buttons -->
+        <Border DockPanel.Dock="Bottom" Padding="6,4" Background="#16213e">
+            <StackPanel Spacing="4">
+                <TextBlock FontSize="10" Foreground="#666" HorizontalAlignment="Center" Margin="0,0,0,2">
+                    <TextBlock.Text>
+                        <MultiBinding StringFormat="Showing {0} of {1}">
+                            <Binding Path="AssetBrowser.Thumbnails.Count"/>
+                            <Binding Path="AssetBrowser.TotalAssets"/>
+                        </MultiBinding>
+                    </TextBlock.Text>
+                </TextBlock>
+                <Button Content="📌 Place on Canvas" HorizontalAlignment="Stretch"
+                        Command="{Binding AssetBrowser.PlaceSelectedAssetCommand}"
+                        Background="#0f3460" Foreground="White" FontWeight="Bold" CornerRadius="3" Padding="0,6"/>
+                <Button Content="📥 Import Images..." HorizontalAlignment="Stretch" Background="#e94560" Foreground="White" FontWeight="Bold" CornerRadius="3" Padding="0,6"
+                        Command="{Binding ImportCustomAssetCommand}"/>
+            </StackPanel>
+        </Border>
+
+        <!-- ── Asset Metadata Panel ── -->
+        <Border DockPanel.Dock="Bottom" Padding="6,4" Background="#12122a"
+                IsVisible="{Binding AssetBrowser.SelectedThumbnail, Converter={x:Static ObjectConverters.IsNotNull}}">
+            <StackPanel Spacing="4">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <TextBlock Text="🏷️ Asset Metadata" FontWeight="Bold" FontSize="11" Foreground="#e94560"/>
+                    <TextBlock Name="SelectedCountLabel" FontSize="10" Foreground="#666" VerticalAlignment="Center"/>
+                </StackPanel>
+
+                <!-- Display Name -->
+                <Grid ColumnDefinitions="50,*">
+                    <TextBlock Text="Name:" Foreground="#888" FontSize="10" VerticalAlignment="Center"/>
+                    <TextBox Grid.Column="1" Name="AssetDisplayNameInput"
+                             Text="{Binding AssetBrowser.SelectedThumbnail.DisplayName}"
+                             PlaceholderText="Display name..." FontSize="10"
+                             Background="#0a0a1a" Foreground="#ccc" BorderBrush="#333"
+                             LostFocus="AssetDisplayName_LostFocus"/>
+                </Grid>
+
+                <!-- Current Tags — rendered in code-behind for reliable event handling -->
+                <TextBlock Text="Tags:" Foreground="#888" FontSize="10"/>
+                <WrapPanel Name="TagBadgesPanel"/>
+
+                <!-- Add Tag (single or bulk) -->
+                <Grid ColumnDefinitions="*,Auto,Auto">
+                    <TextBox Name="NewTagInput" PlaceholderText="Add tag..." FontSize="10"
+                             Background="#0a0a1a" Foreground="#aad6a5" BorderBrush="#333"/>
+                    <Button Grid.Column="1" Content="+" FontSize="10" Padding="6,2" Margin="2,0,0,0"
+                            Background="#2ed573" Foreground="#0a0a1a" FontWeight="Bold" CornerRadius="3"
+                            Click="AddTag_Click" ToolTip.Tip="Add tag to selected asset"/>
+                    <Button Grid.Column="2" Content="All" FontSize="9" Padding="6,2" Margin="2,0,0,0"
+                            Background="#1a6b3a" Foreground="#aad6a5" CornerRadius="3"
+                            Click="BulkAddTag_Click" ToolTip.Tip="Add tag to ALL selected assets"/>
+                </Grid>
+
+                <!-- Collections assignment — rendered in code-behind for correct checked state -->
+                <TextBlock Text="Collections:" Foreground="#888" FontSize="10" Margin="0,4,0,0"/>
+                <StackPanel Name="CollectionCheckboxPanel" Spacing="1"/>
+            </StackPanel>
+        </Border>
+
+        <!-- ── Collections Management Panel ── -->
+        <Border DockPanel.Dock="Bottom" Padding="6,4" Background="#16213e"
+                IsVisible="{Binding ActiveProfile, Converter={x:Static ObjectConverters.IsNotNull}}">
+            <StackPanel Spacing="4">
+                <TextBlock Text="📁 Collections" FontWeight="Bold" FontSize="11" Foreground="#e94560"/>
+
+                <!-- Existing collections -->
+                <ItemsControl ItemsSource="{Binding ActiveProfile.Collections}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Background="#0a0a1a" CornerRadius="3" Padding="4,3" Margin="0,1">
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <TextBlock Text="{Binding Name}" Foreground="#a5c8d6" FontSize="10"
+                                               VerticalAlignment="Center" Cursor="Hand"
+                                               ToolTip.Tip="Click to filter by this collection"/>
+                                    <TextBlock Grid.Column="1" Foreground="#555" FontSize="9" VerticalAlignment="Center"
+                                               Text="{Binding AssetIds.Count, StringFormat={}{0} items}"/>
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+
+                <!-- Create new collection -->
+                <Grid ColumnDefinitions="*,Auto">
+                    <TextBox Name="NewCollectionInput" PlaceholderText="New collection..." FontSize="10"
+                             Background="#0a0a1a" Foreground="#a5c8d6" BorderBrush="#333"/>
+                    <Button Grid.Column="1" Content="+" FontSize="10" Padding="6,2" Margin="2,0,0,0"
+                            Background="#54a0ff" Foreground="#0a0a1a" FontWeight="Bold" CornerRadius="3"
+                            Click="CreateCollection_Click" ToolTip.Tip="Create collection"/>
+                </Grid>
+            </StackPanel>
+        </Border>
+
+        <!-- Loading indicator -->
+        <TextBlock DockPanel.Dock="Top" Text="⏳ Loading assets..."
+                   IsVisible="{Binding AssetBrowser.IsLoading}"
+                   Foreground="#e94560" FontSize="11" FontWeight="Bold"
+                   HorizontalAlignment="Center" Margin="0,8"/>
+
+        <!-- Thumbnail grid -->
+        <ScrollViewer>
+            <ListBox Name="AssetBrowserList"
+                     ItemsSource="{Binding AssetBrowser.Thumbnails}"
+                     SelectedItem="{Binding AssetBrowser.SelectedThumbnail}"
+                     SelectionMode="Multiple"
+                     Background="Transparent" BorderThickness="0"
+                     DoubleTapped="AssetBrowser_DoubleTapped"
+                     SelectionChanged="AssetBrowser_SelectionChanged">
+                <ListBox.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <WrapPanel/>
+                    </ItemsPanelTemplate>
+                </ListBox.ItemsPanel>
+                <ListBox.Styles>
+                    <Style Selector="ListBoxItem">
+                        <Setter Property="Padding" Value="0"/>
+                        <Setter Property="Margin" Value="0"/>
+                        <Setter Property="Background" Value="Transparent"/>
+                    </Style>
+                    <Style Selector="ListBoxItem:selected">
+                        <Setter Property="Background" Value="#2a1a40"/>
+                    </Style>
+                </ListBox.Styles>
+                <ListBox.ItemTemplate>
+                    <DataTemplate x:DataType="vm:AssetThumbnail">
+                        <Border Width="76" Height="88" Background="#16213e" CornerRadius="3" Margin="2" Padding="2"
+                                BorderBrush="#333" BorderThickness="1"
+                                ToolTip.Tip="{Binding Label}"
+                                PointerPressed="AssetThumbnail_PointerPressed">
+                            <Panel>
+                                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="2">
+                                    <Border Width="56" Height="56" Background="#0a0a1a" CornerRadius="2"
+                                            HorizontalAlignment="Center" ClipToBounds="True">
+                                        <Image Source="{Binding Bitmap}" Stretch="Uniform"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Border>
+                                    <TextBlock Text="{Binding DisplayLabel}" FontSize="9" Foreground="#e94560" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="72"/>
+                                    <TextBlock Text="{Binding SizeLabel}" FontSize="7" Foreground="#555" HorizontalAlignment="Center"/>
+                                </StackPanel>
+                                <!-- NEW / CHANGED badge — styled in code-behind via StatusLabel -->
+                                <TextBlock Name="StatusBadge" HorizontalAlignment="Right" VerticalAlignment="Top"
+                                           FontSize="7" FontWeight="Bold" Padding="2,0" Margin="0"/>
+                            </Panel>
+                        </Border>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+        </ScrollViewer>
+    </DockPanel>
+</UserControl>

@@ -421,6 +421,7 @@ public partial class MainWindowViewModel : ViewModelBase
         var result = parser.Parse(code);
         if (result.Document is not null)
         {
+            ResolveElementDimensions(result.Document);
             Document = result.Document;
             Document.PropertyChanged += (_, _) => RegenerateCode();
             UndoStack.Clear();
@@ -514,10 +515,13 @@ public partial class MainWindowViewModel : ViewModelBase
                     bitmap = mgr.GetBitmap(btn.NormalId);
                     break;
                 case GumpForge.Core.Models.GumpCheck chk:
-                    bitmap = mgr.GetBitmap(chk.InactiveId);
+                    bitmap = mgr.GetBitmap(chk.InitialState ? chk.ActiveId : chk.InactiveId);
                     break;
                 case GumpForge.Core.Models.GumpRadio radio:
-                    bitmap = mgr.GetBitmap(radio.InactiveId);
+                    bitmap = mgr.GetBitmap(radio.InitialState ? radio.ActiveId : radio.InactiveId);
+                    break;
+                case GumpForge.Core.Models.GumpItem item:
+                    bitmap = mgr.GetStaticArtBitmap(item.ItemId, item.Hue);
                     break;
             }
 
@@ -546,9 +550,10 @@ public partial class MainWindowViewModel : ViewModelBase
                         if (dx < 0 || dx >= width) continue;
 
                         int srcIdx = sy * srcStride + sx * 4;
-                        byte sb = srcPtr[srcIdx];
+                        // WriteableBitmap is created with PixelFormat.Rgba8888
+                        byte sr = srcPtr[srcIdx];
                         byte sg = srcPtr[srcIdx + 1];
-                        byte sr = srcPtr[srcIdx + 2];
+                        byte sb = srcPtr[srcIdx + 2];
                         byte sa = srcPtr[srcIdx + 3];
 
                         if (sa == 0) continue;
@@ -557,7 +562,6 @@ public partial class MainWindowViewModel : ViewModelBase
 
                         if (sa == 255)
                         {
-                            // BGRA source → RGBA output
                             pixels[dstIdx] = sr;
                             pixels[dstIdx + 1] = sg;
                             pixels[dstIdx + 2] = sb;
@@ -1257,57 +1261,104 @@ public partial class MainWindowViewModel : ViewModelBase
     }
 
     /// <summary>
-    /// Resolves hardcoded default element dimensions to actual gump art sizes.
-    /// Called after code parsing to fix 44x44, 40x40, 30x30 placeholder sizes.
+    /// Resolves default or zero element dimensions to actual gump/item art sizes.
+    /// Called after code parsing or live server import.
     /// </summary>
-    private void ResolveElementDimensions(GumpDocument doc)
+    public void ResolveElementDimensions(GumpDocument doc)
     {
         var mgr = AssetManager.Instance;
-        if (!mgr.IsLoaded) return;
+        int maxRight = 0;
+        int maxBottom = 0;
 
         foreach (var page in doc.Pages)
         {
             foreach (var element in page.Elements)
             {
-                int gumpId = -1;
-                bool isDefaultSize = false;
-
-                switch (element)
+                if (mgr.IsLoaded)
                 {
-                    case GumpImage img:
-                        gumpId = img.GumpId;
-                        // The parser uses 44x44 as default for AddImage
-                        isDefaultSize = img.Width == 44 && img.Height == 44;
-                        break;
-                    case GumpButton btn:
-                        gumpId = btn.NormalId;
-                        // The parser uses 40x40 as default for AddButton
-                        isDefaultSize = btn.Width == 40 && btn.Height == 40;
-                        break;
-                    case GumpCheck chk:
-                        gumpId = chk.InactiveId;
-                        isDefaultSize = chk.Width == 30 && chk.Height == 30;
-                        break;
-                    case GumpRadio radio:
-                        gumpId = radio.InactiveId;
-                        isDefaultSize = radio.Width == 30 && radio.Height == 30;
-                        break;
-                    case GumpItem item:
-                        gumpId = item.ItemId;
-                        isDefaultSize = item.Width == 44 && item.Height == 44;
-                        break;
-                }
-
-                if (gumpId >= 0 && isDefaultSize)
-                {
-                    var dims = mgr.GetDimensions(gumpId);
-                    if (dims is { Width: > 0, Height: > 0 })
+                    switch (element)
                     {
-                        element.Width = dims.Value.Width;
-                        element.Height = dims.Value.Height;
+                        case GumpImage img:
+                        {
+                            var dims = mgr.GetDimensions(img.GumpId);
+                            if (dims is { Width: > 0, Height: > 0 })
+                            {
+                                img.Width = dims.Value.Width;
+                                img.Height = dims.Value.Height;
+                            }
+                            break;
+                        }
+                        case GumpButton btn:
+                        {
+                            var dims = mgr.GetDimensions(btn.NormalId);
+                            if (dims is { Width: > 0, Height: > 0 })
+                            {
+                                btn.Width = dims.Value.Width;
+                                btn.Height = dims.Value.Height;
+                            }
+                            break;
+                        }
+                        case GumpCheck chk:
+                        {
+                            var dims = mgr.GetDimensions(chk.InactiveId);
+                            if (dims is { Width: > 0, Height: > 0 })
+                            {
+                                chk.Width = dims.Value.Width;
+                                chk.Height = dims.Value.Height;
+                            }
+                            break;
+                        }
+                        case GumpRadio radio:
+                        {
+                            var dims = mgr.GetDimensions(radio.InactiveId);
+                            if (dims is { Width: > 0, Height: > 0 })
+                            {
+                                radio.Width = dims.Value.Width;
+                                radio.Height = dims.Value.Height;
+                            }
+                            break;
+                        }
+                        case GumpItem item:
+                        {
+                            var dims = mgr.GetStaticArtDimensions(item.ItemId) ?? mgr.GetDimensions(item.ItemId);
+                            if (dims is { Width: > 0, Height: > 0 })
+                            {
+                                item.Width = dims.Value.Width;
+                                item.Height = dims.Value.Height;
+                            }
+                            break;
+                        }
+                        case GumpLabel label:
+                        {
+                            if (label.Width <= 0 || label.Height <= 0)
+                            {
+                                string txt = label.Text ?? string.Empty;
+                                label.Width = mgr.HasFonts
+                                    ? Math.Max(16, mgr.MeasureTextWidth(0, txt))
+                                    : Math.Max(16, txt.Length * 7);
+                                label.Height = mgr.HasFonts
+                                    ? Math.Max(14, mgr.GetFontHeight(0))
+                                    : 18;
+                            }
+                            break;
+                        }
                     }
                 }
+                else if (element is GumpLabel fallbackLabel && (fallbackLabel.Width <= 0 || fallbackLabel.Height <= 0))
+                {
+                    fallbackLabel.Width = Math.Max(16, (fallbackLabel.Text?.Length ?? 0) * 7);
+                    fallbackLabel.Height = 18;
+                }
+
+                maxRight = Math.Max(maxRight, element.X + element.Width);
+                maxBottom = Math.Max(maxBottom, element.Y + element.Height);
             }
+        }
+
+        if (maxRight > 0 && maxBottom > 0)
+        {
+            doc.CanvasWidth = Math.Max(doc.CanvasWidth, maxRight + 20);
+            doc.CanvasHeight = Math.Max(doc.CanvasHeight, maxBottom + 20);
         }
     }
 
@@ -1582,6 +1633,7 @@ public partial class MainWindowViewModel : ViewModelBase
             try
             {
                 var doc = GumpForge.Core.Serialization.ProjectSerializer.DeserializeGump(json);
+                ResolveElementDimensions(doc);
                 Document = doc;
                 Document.PropertyChanged += (_, _) => RegenerateCode();
                 UndoStack.Clear();

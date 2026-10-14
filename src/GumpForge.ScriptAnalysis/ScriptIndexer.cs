@@ -9,6 +9,7 @@ public class ScriptIndexer
     private static readonly string[] GumpMarkers =
     [
         ": Gump", ":Gump", ": BaseGump", ":BaseGump",
+        ": Spellbook", ": BaseContainer", ": Container", ": BaseBook",
         "AddPage(", "AddBackground(", "AddImage(", "AddButton(",
         "AddLabel(", "AddHtml(", "AddAlphaRegion(", "AddTextEntry(",
         "AddCheck(", "AddRadio(", "AddTooltip(", "AddImageTiled(",
@@ -55,7 +56,8 @@ public class ScriptIndexer
                             HasGumpClass = hasClassDecl,
                             GumpCallCount = addCallCount,
                             FileSize = new FileInfo(file).Length,
-                            MatchedMarkers = markers
+                            MatchedMarkers = markers,
+                            Content = content
                         });
                     }
                 }
@@ -88,6 +90,7 @@ public class IndexedScript
     public string FilePath { get; set; } = string.Empty;
     public string RelativePath { get; set; } = string.Empty;
     public string FileName { get; set; } = string.Empty;
+    public string Content { get; set; } = string.Empty;
     public bool HasGumpClass { get; set; }
     public int GumpCallCount { get; set; }
     public long FileSize { get; set; }

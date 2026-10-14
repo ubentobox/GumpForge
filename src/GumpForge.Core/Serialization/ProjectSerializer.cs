@@ -14,6 +14,7 @@ public static class ProjectSerializer
     {
         WriteIndented = true,
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        PropertyNameCaseInsensitive = true,
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingDefault,
         Converters = { new JsonStringEnumConverter() }
     };
@@ -46,9 +47,21 @@ public static class ProjectSerializer
 
     /// <summary>
     /// Deserialize a JSON string representing a gump directly into a GumpDocument.
+    /// Supports both direct ProjectDto JSON and {"success":true,"gump":...} envelopes.
     /// </summary>
     public static GumpDocument DeserializeGump(string json)
     {
+        using (var doc = JsonDocument.Parse(json))
+        {
+            if (doc.RootElement.ValueKind == JsonValueKind.Object &&
+                doc.RootElement.TryGetProperty("gump", out var gumpProp))
+            {
+                json = gumpProp.ValueKind == JsonValueKind.String
+                    ? gumpProp.GetString() ?? json
+                    : gumpProp.GetRawText();
+            }
+        }
+
         var dto = JsonSerializer.Deserialize<ProjectDto>(json, Options)
             ?? throw new InvalidOperationException("Failed to deserialize gump.");
         return FromDto(dto);
@@ -238,13 +251,17 @@ public static class ProjectSerializer
 
     private static GumpElement ElementFromDto(ElementDto dto)
     {
-        GumpElement element = dto.Type switch
+        string normType = (dto.Type ?? string.Empty).Trim();
+        if (normType.StartsWith("Gump", StringComparison.OrdinalIgnoreCase) && normType.Length > 4)
+            normType = normType[4..];
+
+        GumpElement element = normType.ToLowerInvariant() switch
         {
-            "Background" => new GumpBackground { GumpId = GetInt(dto.Properties, "gumpId") },
-            "Image" => new GumpImage { GumpId = GetInt(dto.Properties, "gumpId"), Hue = GetInt(dto.Properties, "hue") },
-            "ImageTiled" => new GumpImageTiled { GumpId = GetInt(dto.Properties, "gumpId") },
-            "AlphaRegion" => new GumpAlphaRegion(),
-            "Button" => new GumpButton
+            "background" or "resizepic" => new GumpBackground { GumpId = GetInt(dto.Properties, "gumpId") },
+            "image" or "gumppic" or "spriteimage" => new GumpImage { GumpId = GetInt(dto.Properties, "gumpId"), Hue = GetInt(dto.Properties, "hue") },
+            "imagetiled" or "gumppictiled" => new GumpImageTiled { GumpId = GetInt(dto.Properties, "gumpId") },
+            "alpharegion" or "checkertrans" => new GumpAlphaRegion(),
+            "button" or "imagetilebutton" or "imagetiledbutton" => new GumpButton
             {
                 NormalId = GetInt(dto.Properties, "normalId"),
                 PressedId = GetInt(dto.Properties, "pressedId"),
@@ -252,14 +269,14 @@ public static class ProjectSerializer
                 ButtonType = GetEnum<GumpButtonType>(dto.Properties, "buttonType"),
                 Param = GetInt(dto.Properties, "param")
             },
-            "Check" => new GumpCheck
+            "check" or "checkbox" => new GumpCheck
             {
                 InactiveId = GetInt(dto.Properties, "inactiveId"),
                 ActiveId = GetInt(dto.Properties, "activeId"),
                 SwitchId = GetInt(dto.Properties, "switchId"),
                 InitialState = GetBool(dto.Properties, "initialState")
             },
-            "Radio" => new GumpRadio
+            "radio" => new GumpRadio
             {
                 InactiveId = GetInt(dto.Properties, "inactiveId"),
                 ActiveId = GetInt(dto.Properties, "activeId"),
@@ -267,24 +284,24 @@ public static class ProjectSerializer
                 SwitchId = GetInt(dto.Properties, "switchId"),
                 InitialState = GetBool(dto.Properties, "initialState")
             },
-            "Label" => new GumpLabel
+            "label" or "text" => new GumpLabel
             {
                 Text = GetString(dto.Properties, "text"),
                 Hue = GetInt(dto.Properties, "hue"),
                 Font = GetInt(dto.Properties, "font")
             },
-            "LabelCropped" => new GumpLabelCropped
+            "labelcropped" or "croppedtext" => new GumpLabelCropped
             {
                 Text = GetString(dto.Properties, "text"),
                 Hue = GetInt(dto.Properties, "hue")
             },
-            "Html" => new GumpHtml
+            "html" or "htmlgump" => new GumpHtml
             {
                 Text = GetString(dto.Properties, "text"),
                 HasBackground = GetBool(dto.Properties, "hasBackground"),
                 HasScrollbar = GetBool(dto.Properties, "hasScrollbar")
             },
-            "HtmlLocalized" => new GumpHtmlLocalized
+            "htmllocalized" or "xmfhtmlgump" or "xmfhtmlgumpcolor" or "xmfhtmltok" => new GumpHtmlLocalized
             {
                 ClilocId = GetInt(dto.Properties, "clilocId"),
                 Args = GetString(dto.Properties, "args"),
@@ -292,23 +309,23 @@ public static class ProjectSerializer
                 HasBackground = GetBool(dto.Properties, "hasBackground"),
                 HasScrollbar = GetBool(dto.Properties, "hasScrollbar")
             },
-            "TextEntry" => new GumpTextEntry
+            "textentry" or "textentrylimited" => new GumpTextEntry
             {
                 EntryId = GetInt(dto.Properties, "entryId"),
                 InitialText = GetString(dto.Properties, "initialText"),
                 Hue = GetInt(dto.Properties, "hue"),
                 MaxLength = GetInt(dto.Properties, "maxLength")
             },
-            "Item" => new GumpItem
+            "item" or "tilepic" or "tilepichue" => new GumpItem
             {
                 ItemId = GetInt(dto.Properties, "itemId"),
                 Hue = GetInt(dto.Properties, "hue")
             },
-            "Tooltip" => new GumpTooltip
+            "tooltip" or "itemproperty" => new GumpTooltip
             {
                 ClilocId = GetInt(dto.Properties, "clilocId")
             },
-            "Group" => DeserializeGroup(dto),
+            "group" => DeserializeGroup(dto),
             _ => throw new NotSupportedException($"Unknown element type: {dto.Type}")
         };
 
@@ -318,11 +335,11 @@ public static class ProjectSerializer
             backingField?.SetValue(element, id);
         }
 
-        element.Name = dto.Name;
-        element.X = dto.X;
-        element.Y = dto.Y;
-        element.Width = dto.Width;
-        element.Height = dto.Height;
+        element.Name = !string.IsNullOrEmpty(dto.Name) ? dto.Name : GetString(dto.Properties, "name");
+        element.X = dto.X != 0 ? dto.X : GetInt(dto.Properties, "x");
+        element.Y = dto.Y != 0 ? dto.Y : GetInt(dto.Properties, "y");
+        element.Width = dto.Width != 0 ? dto.Width : GetInt(dto.Properties, "width");
+        element.Height = dto.Height != 0 ? dto.Height : GetInt(dto.Properties, "height");
         element.Page = dto.Page;
         element.IsLocked = dto.IsLocked;
         element.IsVisible = dto.IsVisible;
