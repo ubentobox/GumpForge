@@ -13,7 +13,7 @@
                        Foreground="#e94560" HorizontalAlignment="Center"/>
             <TextBlock Text="Gump Editor for Ultima Online" FontSize="14"
                        Foreground="#8af" HorizontalAlignment="Center"/>
-            <TextBlock Text="Version 1.0.0" FontSize="12"
+            <TextBlock Text="Version 3.0.0" FontSize="12"
                        Foreground="#888" HorizontalAlignment="Center"/>
 
             <Border Height="1" Background="#333" Margin="0,8"/>

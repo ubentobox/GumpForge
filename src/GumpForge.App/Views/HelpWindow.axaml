@@ -10,7 +10,7 @@
         <Border DockPanel.Dock="Top" Background="#16213e" Padding="16,12">
             <StackPanel>
                 <TextBlock Text="⚒️ GumpForge Quick Start Guide" FontSize="20" FontWeight="Bold" Foreground="#e94560"/>
-                <TextBlock Text="v2.0 — Visual Gump Editor for Ultima Online" FontSize="11" Foreground="#888" Margin="0,2,0,0"/>
+                <TextBlock Text="v3.0.0 — Visual Gump Editor, Template Studio &amp; Live Server Link for Ultima Online" FontSize="11" Foreground="#888" Margin="0,2,0,0"/>
             </StackPanel>
         </Border>
 

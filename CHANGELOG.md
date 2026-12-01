@@ -2,6 +2,36 @@
 
 ---
 
+## v3.0.0 — Template Builder Studio, Live Server Link & Simulation, Roslyn Script Patcher & .NET 10
+**Release Date: December 1, 2026**
+
+### 🎨 Template Builder Studio & Approval Preview
+- **Unified Style + Layout Templates (`.gftemplate`)** — Standalone, Git-friendly JSON template files supporting base-theme inheritance, exact gump ID remapping rules, role-based style slots (backgrounds, buttons, checkboxes, radios, text hues, HTML colors), and anchored added components with optional `OnResponse` C# handler snippets
+- **Starter Templates Included** — Ships with *Dark Stone*, *Royal Parchment*, and *Enhanced Spellbook Utility* presets
+- **Visual Template Builder Studio (`Templates → Template Builder Studio...`)** — Pick UO gump art visually via the built-in Asset Picker, define style slots and remap rules, add anchored layout components, extract templates directly from any loaded canvas, or add selected canvas elements into an active template
+- **Side-by-Side Approval Preview with Partial Opt-Out** — Inspect Before & After canvases with synced zoom/pan/page, color-coded diff outlines (added/modified/opted-out), click-to-opt-out directly on the preview canvas, and a hierarchical opt-out checklist before committing (with full `Ctrl+Z` undo)
+- **Batch Template Apply (`Templates → Batch Apply Template to Scripts...`)** — Filter and apply a template across multiple server `.cs` scripts with per-file review and safe deployment
+
+### 🔧 Safe Roslyn `.cs` Script Patcher & Companion Gump Scaffolder
+- **In-Place Roslyn Source Patching** — Patches real ServUO/RunUO `.cs` files cleanly via syntax `TextChange`s while preserving hex/decimal formatting, patching simple constants, guarding loop/dynamic expressions, injecting `OnResponse` handler cases, and creating automatic `.bak` backups before writing
+- **Companion Gump Scaffolder (Strict C# 4.0)** — Automatically detects client-synthesized items (such as `Spellbook.cs`, `Container`, and `BaseBook`) and generates a C# 4.0-compatible `<ItemName>Gump.cs` plus an `OnDoubleClick()` hook snippet
+
+### 🔌 Live Server Link & Interactive Simulation Mode
+- **Game Server Bridge (`GumpForgeLink.cs`, C# 4.0)** — Secure PIN-authenticated TCP bridge for RunUO / ServUO / Ultima-Adventures servers (`[gf` in-game targeting for players, items, and objects)
+- **Multi-Gump Discovery & Fetching** — List all open gumps on a targeted player (`0x04` / `0x85`) and pull any open gump directly onto the GumpForge canvas (`0x05`)
+- **Interactive Simulation (Play) Mode** — Toggle between Edit Mode and Play Mode to test page navigation, buttons, checkboxes, radio groups, and text entries live
+- **Player Context Profiles** — Define character stats, skills, access levels, and item properties to evaluate Roslyn conditionals (`if/else`, `switch`, `for`, `foreach`, helper methods) accurately inside the editor
+
+### 🖼 UO Gump Rendering Overhaul & Dockable Workspace
+- **True UO Fidelity** — 9-slice background tiling, static item art support (`art.mul` / `artLegacyMUL.uop`), accurate hue remapping, cliloc localization, and UO font metrics
+- **Dockable Panel Layout (`Dock.Avalonia`)** — Rearrange, resize, or reset (`View → Reset Window Layout`) Asset Browser, Canvas, Code/Analyzer, Layers, and Properties panels
+- **In-App Shard Profile & Directories Manager (`File → Shard Profile & Folders...`)** — Configure UO Client Data, Server `Scripts/`, and Templates folders, editor defaults, and switch/create/delete shard profiles anytime
+- **Fast Paginated Asset Browser** — Background MUL/UOP decoding & thumbnail downscaling with 150-item pagination, live progress, `FileShare.ReadWrite` file access (works even while UO client is open), and optimized Auto-Tagger
+- **Enhanced Script Analyzer** — Multi-class & nested gump targeting, non-constructor layout method fallback, UO-accurate Page 1 auto-selection, and inline render status feedback
+- **Platform Upgrade** — Upgraded to **.NET 10**, **Avalonia 12.2.1**, **Roslyn 5.12.0**, and Central Package Management
+
+---
+
 ## v2.1 — Asset Intelligence & Script Analyzer
 **Release Date: May 14, 2026**
 
