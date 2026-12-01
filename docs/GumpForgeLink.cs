@@ -147,14 +147,17 @@ namespace Server.GumpForge
                     string playerJson = BuildTargetAcquiredJson(targetedMobile.Name, targetedMobile.Serial.Value, "Player", GetReflectedProperties(targetedMobile));
                     m_Connection.SendPacket(0x82, playerJson);
 
-                    // If the targeted mobile (or GM) currently has an open server Gump, capture and send the latest one!
+                    // Enumerate all open server Gumps on the targeted mobile and send the list (0x85)
                     List<Gump> openGumps = GetOpenGumps(targetedMobile);
+                    string openListJson = BuildOpenGumpsListJson(targetedMobile, openGumps);
+                    m_Connection.SendPacket(0x85, openListJson);
+
                     if (openGumps.Count > 0)
                     {
                         Gump latestGump = openGumps[openGumps.Count - 1];
                         string gumpJson = GumpSerializer.Serialize(latestGump);
                         m_Connection.SendPacket(0x83, gumpJson);
-                        from.SendMessage(0x5a, string.Format("[GumpForge] Also captured open gump '{0}' from {1}.", latestGump.GetType().Name, targetedMobile.Name));
+                        from.SendMessage(0x5a, string.Format("[GumpForge] Captured open gump '{0}' ({1} open gump(s) listed in GumpForge).", latestGump.GetType().Name, openGumps.Count));
                     }
                     return;
                 }
@@ -533,6 +536,34 @@ namespace Server.GumpForge
             return sb.ToString();
         }
 
+        private static string BuildOpenGumpsListJson(Mobile m, List<Gump> gumps)
+        {
+            StringBuilder sb = new StringBuilder();
+            sb.Append("{");
+            sb.AppendFormat("\"playerName\":\"{0}\",", EscapeJson(m != null && m.Name != null ? m.Name : ""));
+            sb.AppendFormat("\"playerSerial\":{0},", m != null ? m.Serial.Value : 0);
+            sb.Append("\"gumps\":[");
+
+            for (int i = 0; i < gumps.Count; i++)
+            {
+                Gump g = gumps[i];
+                if (g == null) continue;
+                if (i > 0) sb.Append(",");
+                Type gType = g.GetType();
+                int entryCount = g.Entries != null ? g.Entries.Count : 0;
+                sb.Append("{");
+                sb.AppendFormat("\"index\":{0},", i);
+                sb.AppendFormat("\"typeId\":{0},", g.TypeID);
+                sb.AppendFormat("\"className\":\"{0}\",", EscapeJson(gType.Name));
+                sb.AppendFormat("\"fullName\":\"{0}\",", EscapeJson(gType.FullName != null ? gType.FullName : gType.Name));
+                sb.AppendFormat("\"entryCount\":{0}", entryCount);
+                sb.Append("}");
+            }
+
+            sb.Append("]}");
+            return sb.ToString();
+        }
+
         private static string SynthesizeSpellbookGump(Spellbook book)
         {
             int bookGumpId = 2220; // 0x8AC Magery Spellbook
@@ -549,6 +580,7 @@ namespace Server.GumpForge
             StringBuilder sb = new StringBuilder();
             sb.Append("{");
             sb.AppendFormat("\"gumpClassName\":\"{0}\",", EscapeJson(typeName));
+            sb.Append("\"isClientSynthesized\":true,");
             sb.Append("\"gumpX\":100,\"gumpY\":100,\"isDraggable\":true,\"isClosable\":true,\"isResizable\":false,\"canvasWidth\":400,\"canvasHeight\":250,");
             sb.Append("\"pages\":[");
 
@@ -629,6 +661,7 @@ namespace Server.GumpForge
             StringBuilder sb = new StringBuilder();
             sb.Append("{");
             sb.AppendFormat("\"gumpClassName\":\"{0}\",", EscapeJson(container.GetType().Name));
+            sb.Append("\"isClientSynthesized\":true,");
             sb.Append("\"gumpX\":100,\"gumpY\":100,\"isDraggable\":true,\"isClosable\":true,\"isResizable\":false,\"canvasWidth\":300,\"canvasHeight\":300,");
             sb.Append("\"pages\":[{\"pageNumber\":0,\"name\":\"Page 0\",\"elements\":[");
 
@@ -658,6 +691,7 @@ namespace Server.GumpForge
             StringBuilder sb = new StringBuilder();
             sb.Append("{");
             sb.AppendFormat("\"gumpClassName\":\"{0}\",", EscapeJson(book.GetType().Name));
+            sb.Append("\"isClientSynthesized\":true,");
             sb.Append("\"gumpX\":100,\"gumpY\":100,\"isDraggable\":true,\"isClosable\":true,\"isResizable\":false,\"canvasWidth\":400,\"canvasHeight\":250,");
             sb.Append("\"pages\":[{\"pageNumber\":0,\"name\":\"Page 0\",\"elements\":[");
 
@@ -689,6 +723,10 @@ namespace Server.GumpForge
                 StringBuilder sb = new StringBuilder();
                 sb.Append("{");
                 sb.AppendFormat("\"gumpClassName\":\"{0}\",", EscapeJson(g.GetType().Name));
+                if (!string.IsNullOrEmpty(g.GetType().Namespace))
+                {
+                    sb.AppendFormat("\"namespace\":\"{0}\",", EscapeJson(g.GetType().Namespace));
+                }
                 sb.AppendFormat("\"gumpX\":{0},", g.X);
                 sb.AppendFormat("\"gumpY\":{0},", g.Y);
                 sb.AppendFormat("\"isDraggable\":{0},", g.Draggable ? "true" : "false");
@@ -1186,6 +1224,92 @@ namespace Server.GumpForge
                                 if (item != null)
                                 {
                                     CaptureAndSendItemGump(self, gmChar != null ? gmChar : subject, item);
+                                }
+                            }));
+                        }
+                    }
+                    else if (packetId == 0x04) // RequestOpenGumps
+                    {
+                        if (m_IsAuthenticated)
+                        {
+                            string pSerialStr = GetJsonValue(json, "playerSerial");
+                            int pSerial = 0;
+                            int.TryParse(pSerialStr, out pSerial);
+
+                            LinkConnection self = this;
+                            Timer.DelayCall(TimeSpan.Zero, new TimerCallback(delegate
+                            {
+                                Mobile target = pSerial != 0 ? World.FindMobile(pSerial) : self.SubjectPlayer;
+                                if (target == null || target.Deleted)
+                                    target = self.FindOnlineGM();
+
+                                if (target != null)
+                                {
+                                    List<Gump> openGumps = GetOpenGumps(target);
+                                    self.SendPacket(0x85, BuildOpenGumpsListJson(target, openGumps));
+                                }
+                                else
+                                {
+                                    self.SendPacket(0x84, "{\"message\":\"No online player/GM found for open gump listing.\"}");
+                                }
+                            }));
+                        }
+                    }
+                    else if (packetId == 0x05) // FetchOpenGump
+                    {
+                        if (m_IsAuthenticated)
+                        {
+                            string pSerialStr = GetJsonValue(json, "playerSerial");
+                            string indexStr = GetJsonValue(json, "index");
+                            string className = GetJsonValue(json, "className");
+                            int pSerial = 0;
+                            int gumpIndex = -1;
+                            int.TryParse(pSerialStr, out pSerial);
+                            int.TryParse(indexStr, out gumpIndex);
+
+                            LinkConnection self = this;
+                            Timer.DelayCall(TimeSpan.Zero, new TimerCallback(delegate
+                            {
+                                Mobile target = pSerial != 0 ? World.FindMobile(pSerial) : self.SubjectPlayer;
+                                if (target == null || target.Deleted)
+                                    target = self.FindOnlineGM();
+
+                                if (target == null)
+                                {
+                                    self.SendPacket(0x84, "{\"message\":\"Target player is no longer available.\"}");
+                                    return;
+                                }
+
+                                List<Gump> openGumps = GetOpenGumps(target);
+                                Gump chosen = null;
+
+                                if (gumpIndex >= 0 && gumpIndex < openGumps.Count)
+                                {
+                                    Gump candidate = openGumps[gumpIndex];
+                                    if (string.IsNullOrEmpty(className) || candidate.GetType().Name == className)
+                                        chosen = candidate;
+                                }
+
+                                if (chosen == null && !string.IsNullOrEmpty(className))
+                                {
+                                    for (int i = openGumps.Count - 1; i >= 0; i--)
+                                    {
+                                        if (openGumps[i].GetType().Name == className)
+                                        {
+                                            chosen = openGumps[i];
+                                            break;
+                                        }
+                                    }
+                                }
+
+                                if (chosen != null)
+                                {
+                                    self.SendPacket(0x83, GumpSerializer.Serialize(chosen));
+                                }
+                                else
+                                {
+                                    self.SendPacket(0x84, "{\"message\":\"Requested gump is no longer open on that player.\"}");
+                                    self.SendPacket(0x85, BuildOpenGumpsListJson(target, openGumps));
                                 }
                             }));
                         }

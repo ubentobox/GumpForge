@@ -68,11 +68,38 @@ public class GumpCanvasControl : Control
         }, Avalonia.Threading.DispatcherPriority.Render);
     }
 
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        if (DataContext is CanvasViewModel vm)
+        {
+            AttachViewModel(vm);
+            RequestRepaint();
+        }
+    }
+
     protected override void OnDataContextChanged(EventArgs e)
     {
         base.OnDataContextChanged(e);
-        _vm = DataContext as CanvasViewModel;
+        AttachViewModel(DataContext as CanvasViewModel);
+    }
+
+    private void AttachViewModel(CanvasViewModel? nextVm)
+    {
+        if (ReferenceEquals(nextVm, _vm))
+        {
+            if (_vm is not null) RequestRepaint();
+            return;
+        }
+
+        if (_vm is not null)
+            _vm.RepaintRequested -= RequestRepaint;
+
+        _vm = nextVm;
         if (_vm is null) return;
+
+        // Repaint when explicit repaint is requested (e.g. Script Analyzer render or asset load finished)
+        _vm.RepaintRequested += RequestRepaint;
 
         // Repaint when ViewModel properties change (zoom, pan, grid, document swap)
         _vm.PropertyChanged += (_, args) =>
@@ -91,6 +118,7 @@ public class GumpCanvasControl : Control
 
         // Watch document pages for element add/remove
         SubscribeToDocument(_vm.Document);
+        RequestRepaint();
     }
 
     private void SubscribeToDocument(GumpDocument doc)
@@ -384,6 +412,23 @@ public class GumpCanvasControl : Control
                 default:
                     DrawElementBox(context, elementRect, "#2a2a2a", element.ElementType, isSelected);
                     break;
+            }
+
+            // Template Preview Diff Overlay outlines
+            if (_vm.HighlightAddedIds.Contains(element.Id))
+            {
+                var addedPen = new Pen(new SolidColorBrush(Color.Parse("#22c55e")), 2.0);
+                context.DrawRectangle(addedPen, elementRect.Inflate(1));
+            }
+            else if (_vm.HighlightModifiedIds.Contains(element.Id))
+            {
+                var modPen = new Pen(new SolidColorBrush(Color.Parse("#f59e0b")), 1.75);
+                context.DrawRectangle(modPen, elementRect.Inflate(1));
+            }
+            else if (_vm.HighlightOptedOutIds.Contains(element.Id))
+            {
+                var optPen = new Pen(new SolidColorBrush(Color.Parse("#ef4444")), 1.5, new DashStyle([4, 3], 0));
+                context.DrawRectangle(optPen, elementRect.Inflate(1));
             }
 
             // Lock indicator overlay
@@ -962,6 +1007,33 @@ public class GumpCanvasControl : Control
         var pos = e.GetPosition(this);
         var props = e.GetCurrentPoint(this).Properties;
 
+        if (_vm.IsPreviewReadOnly)
+        {
+            if (props.IsMiddleButtonPressed)
+            {
+                _isDragging = true;
+                _dragStart = pos;
+                _dragTarget = null;
+                _resizeHandle = -1;
+                e.Handled = true;
+                return;
+            }
+            if (props.IsLeftButtonPressed)
+            {
+                double z = _vm.Zoom;
+                double cx = (pos.X - _offsetX) / z;
+                double cy = (pos.Y - _offsetY) / z;
+                var elementHit = HitTest(cx, cy);
+                if (elementHit is not null)
+                {
+                    _vm.TriggerPreviewClick(elementHit);
+                    InvalidateVisual();
+                }
+            }
+            e.Handled = true;
+            return;
+        }
+
         if (_vm.IsSimulationMode)
         {
             if (props.IsLeftButtonPressed)
@@ -1332,7 +1404,7 @@ public class GumpCanvasControl : Control
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
-        if (_vm is null) return;
+        if (_vm is null || _vm.IsPreviewReadOnly) return;
 
         if (_vm.IsSimulationMode)
         {

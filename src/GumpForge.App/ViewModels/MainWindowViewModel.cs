@@ -21,7 +21,22 @@ public partial class MainWindowViewModel : ViewModelBase
     public UndoStack UndoStack { get; } = new();
     public SelectionManager Selection { get; } = new();
     public AssetCache Cache { get; } = new();
+    public TemplateLibraryService TemplateLibrary { get; } = new();
     private AssetLoadingService? _assetLoader;
+
+    // Custom Style & Layout Templates
+    public ObservableCollection<GumpStyleTemplate> CustomTemplates => TemplateLibrary.Templates;
+    [ObservableProperty] private GumpStyleTemplate? _selectedCustomTemplate;
+
+    // Indexed server scripts (persisted per ShardProfile & shared with Live Link / Batch Apply)
+    [ObservableProperty] private string _serverScriptsPath = string.Empty;
+    public List<GumpForge.ScriptAnalysis.IndexedScript> IndexedScripts { get; private set; } = [];
+    public event Action? IndexedScriptsUpdated;
+
+    // Remote open gumps listed on the active Live Link subject player
+    public ObservableCollection<RemoteOpenGumpInfo> RemoteOpenGumps { get; } = [];
+    [ObservableProperty] private RemoteOpenGumpInfo? _selectedRemoteOpenGump;
+    [ObservableProperty] private string _linkedSourceScriptLabel = "Unlinked";
 
     // Panels
     public AssetBrowserViewModel AssetBrowser { get; }
@@ -60,6 +75,8 @@ public partial class MainWindowViewModel : ViewModelBase
 
     // Active shard profile
     [ObservableProperty] private ShardProfile? _activeProfile;
+    [ObservableProperty] private string _activeProfileDisplayName = "No Profile";
+    private CancellationTokenSource? _assetLoadCts;
 
     // Server Link & Simulation Properties
     [ObservableProperty] private bool _isLinkConnected;
@@ -81,7 +98,9 @@ public partial class MainWindowViewModel : ViewModelBase
     public ObservableCollection<PlayerContextProfile> PlayerContexts { get; } = [];
     [ObservableProperty] private PlayerContextProfile? _selectedPlayerContext;
 
-    public MainWindowViewModel()
+    public MainWindowViewModel() : this(autoLoadAssets: true) { }
+
+    public MainWindowViewModel(bool autoLoadAssets)
     {
         AssetBrowser = new AssetBrowserViewModel();
         AssetBrowser.OnPlaceAsset = AddGumpFromAsset;
@@ -95,8 +114,13 @@ public partial class MainWindowViewModel : ViewModelBase
 
         RegenerateCode();
 
-        // Auto-load assets from known data paths
-        _ = TryAutoLoadAssetsAsync();
+        // Auto-load assets from known data paths only when no profile path is taking over
+        if (autoLoadAssets)
+            _ = TryAutoLoadAssetsAsync();
+
+        // Load custom templates for default profile directory
+        TemplateLibrary.LoadForProfile(null);
+        SelectedCustomTemplate = CustomTemplates.FirstOrDefault();
 
         // Wire up Server Link Service events
         var serverLink = ServerLinkService.Instance;
@@ -104,6 +128,7 @@ public partial class MainWindowViewModel : ViewModelBase
         serverLink.AuthCompleted += OnAuthCompleted;
         serverLink.TargetAcquired += OnTargetAcquired;
         serverLink.GumpReceived += OnGumpReceived;
+        serverLink.OpenGumpsReceived += OnOpenGumpsReceived;
         serverLink.NotificationReceived += OnNotificationReceived;
         serverLink.LogMessage += OnServerLogMessage;
 
@@ -123,6 +148,7 @@ public partial class MainWindowViewModel : ViewModelBase
     public void ApplyProfile(ShardProfile profile)
     {
         ActiveProfile = profile;
+        ActiveProfileDisplayName = string.IsNullOrWhiteSpace(profile.ProfileName) ? "Default" : profile.ProfileName;
 
         // Apply editor preferences
         var prefs = profile.Preferences;
@@ -140,6 +166,17 @@ public partial class MainWindowViewModel : ViewModelBase
         {
             ClientDataPath = profile.ClientDataPath;
             _ = LoadAssetsFromPathAsync(profile.ClientDataPath);
+        }
+
+        // Load profile-scoped custom templates
+        TemplateLibrary.LoadForProfile(profile);
+        SelectedCustomTemplate = CustomTemplates.FirstOrDefault();
+
+        // Auto-index persisted Server Scripts folder if configured
+        if (!string.IsNullOrEmpty(profile.ServerScriptsPath) && Directory.Exists(profile.ServerScriptsPath))
+        {
+            ServerScriptsPath = profile.ServerScriptsPath;
+            _ = IndexServerScriptsAsync(profile.ServerScriptsPath);
         }
 
         Title = $"GumpForge — {profile.ProfileName}";
@@ -232,26 +269,43 @@ public partial class MainWindowViewModel : ViewModelBase
     [RelayCommand]
     private async Task LoadAssetsFromPathAsync(string path)
     {
-        // Initialize the singleton AssetManager for canvas rendering
+        // Cancel any previous in-flight load to prevent startup/profile races
+        _assetLoadCts?.Cancel();
+        _assetLoadCts?.Dispose();
+        _assetLoadCts = new CancellationTokenSource();
+        var ct = _assetLoadCts.Token;
+
+        StatusMessage = $"⏳ Loading UO client data from {Path.GetFileName(path)}...";
+
+        // Initialize the singleton AssetManager for canvas rendering on a background thread
         var mgr = AssetManager.Instance;
-        mgr.LoadFromFolder(path);
+        await Task.Run(() => mgr.LoadFromFolder(path), ct);
+        if (ct.IsCancellationRequested) return;
 
         // Load thumbnails into the asset browser (with change detection if profile active)
+        _assetLoader?.Dispose();
         _assetLoader = new AssetLoadingService(AssetBrowser, Cache);
-        await _assetLoader.LoadFromClientFolderAsync(path, ActiveProfile);
+        await _assetLoader.LoadFromClientFolderAsync(path, ActiveProfile, ct);
+        if (ct.IsCancellationRequested) return;
 
         var format = mgr.DataFormat ?? "??";
-        Title = $"GumpForge — Gump Editor ({AssetBrowser.TotalAssets} assets via {format})";
+        string profilePrefix = ActiveProfile is not null ? $"{ActiveProfile.ProfileName} — " : "";
+        Title = $"GumpForge — {profilePrefix}{AssetBrowser.TotalAssets} assets via {format}";
         StatusMessage = $"✅ Loaded {AssetBrowser.TotalAssets} assets from {format} files"
             + (mgr.HasHues ? $" | {mgr.HueCount} hues" : "")
             + (mgr.HasCliloc ? $" | {mgr.ClilocCount} cliloc" : "")
             + (mgr.HasFonts ? " | fonts" : "");
 
-        // Auto-tag assets if a profile is active
+        // Repaint canvas now that UO art/hues/fonts are ready
+        ForceRepaintCanvas();
+
+        // Auto-tag assets on background thread if a profile is active
         if (ActiveProfile is not null)
         {
-            AutoTagger.TagAssets(ActiveProfile, path);
-            ApplyMetadataToThumbnails();
+            var profile = ActiveProfile;
+            await Task.Run(() => AutoTagger.TagAssets(profile, path), ct);
+            if (!ct.IsCancellationRequested)
+                ApplyMetadataToThumbnails();
         }
     }
 
@@ -407,6 +461,11 @@ public partial class MainWindowViewModel : ViewModelBase
         {
             var path = folders[0].Path.LocalPath;
             ClientDataPath = path;
+            if (ActiveProfile is not null)
+            {
+                ActiveProfile.ClientDataPath = path;
+                try { await GumpForge.Core.Serialization.ProfileSerializer.SaveAsync(ActiveProfile); } catch { }
+            }
             await LoadAssetsFromPathAsync(path);
         }
     }
@@ -622,13 +681,22 @@ public partial class MainWindowViewModel : ViewModelBase
         {
             var filePath = files[0].Path.LocalPath;
 
-            // Load the PNG and convert to RGBA8888
-            using var image = SixLabors.ImageSharp.Image.Load<SixLabors.ImageSharp.PixelFormats.Rgba32>(filePath);
-            int w = image.Width;
-            int h = image.Height;
-            byte[] pixels = new byte[w * h * 4];
+            // Decode image header first to guard dimensions before allocating pixel buffers, then convert to RGBA8888
+            using var codec = SkiaSharp.SKCodec.Create(filePath)
+                ?? throw new InvalidOperationException("Unsupported or corrupted image file.");
+            int w = codec.Info.Width;
+            int h = codec.Info.Height;
+            if (w <= 0 || h <= 0 || w > 4096 || h > 4096)
+                throw new InvalidOperationException($"Image dimensions ({w}×{h}) exceed supported bounds (1..4096).");
 
-            image.CopyPixelDataTo(pixels);
+            var targetInfo = new SkiaSharp.SKImageInfo(w, h, SkiaSharp.SKColorType.Rgba8888, SkiaSharp.SKAlphaType.Unpremul);
+            using var bitmap = new SkiaSharp.SKBitmap(targetInfo);
+            var decodeResult = codec.GetPixels(targetInfo, bitmap.GetPixels());
+            if (decodeResult != SkiaSharp.SKCodecResult.Success && decodeResult != SkiaSharp.SKCodecResult.IncompleteInput)
+                throw new InvalidOperationException($"Failed to decode image ({decodeResult}).");
+
+            byte[] pixels = new byte[w * h * 4];
+            System.Runtime.InteropServices.Marshal.Copy(bitmap.GetPixels(), pixels, 0, pixels.Length);
 
             // Use a default target ID in the custom range (50000+)
             // Find the next available ID starting from 50000
@@ -1480,6 +1548,7 @@ public partial class MainWindowViewModel : ViewModelBase
     public void ForceRepaintCanvas()
     {
         OnPropertyChanged(nameof(Document));
+        Canvas.RequestRepaint();
     }
 
     // ═══════════ SERVER LINK & SIMULATION ═══════════
@@ -1521,6 +1590,8 @@ public partial class MainWindowViewModel : ViewModelBase
             SubjectPlayerSerial = 0;
             InspectedObjectName = "Properties Inspector";
             InspectedObjectProperties.Clear();
+            RemoteOpenGumps.Clear();
+            SelectedRemoteOpenGump = null;
         }
     }
 
@@ -1634,6 +1705,10 @@ public partial class MainWindowViewModel : ViewModelBase
             {
                 var doc = GumpForge.Core.Serialization.ProjectSerializer.DeserializeGump(json);
                 ResolveElementDimensions(doc);
+
+                // Auto-match incoming Live Link gump to its indexed server .cs file by class name
+                TryLinkDocumentToServerScript(doc);
+
                 Document = doc;
                 Document.PropertyChanged += (_, _) => RegenerateCode();
                 UndoStack.Clear();
@@ -1644,18 +1719,207 @@ public partial class MainWindowViewModel : ViewModelBase
                 Canvas.Zoom = 1.0;
                 Layers.Document = Document;
                 CodePanel.Document = Document;
+                UpdateLinkedScriptLabel();
                 OnPropertyChanged(nameof(Document));
                 RegenerateCode();
 
                 int totalElements = Document.GetAllElements().Count();
-                Title = $"GumpForge — {Document.GumpClassName} ({totalElements} elements, loaded from server)";
-                StatusMessage = $"✅ Loaded gump '{Document.GumpClassName}' from server ({totalElements} elements)";
+                string linkSuffix = !string.IsNullOrEmpty(Document.SourceScriptPath)
+                    ? $", linked: {Path.GetFileName(Document.SourceScriptPath)}"
+                    : ", loaded from server";
+                Title = $"GumpForge — {Document.GumpClassName} ({totalElements} elements{linkSuffix})";
+                StatusMessage = $"✅ Loaded gump '{Document.GumpClassName}' from server ({totalElements} elements{linkSuffix})";
             }
             catch (Exception ex)
             {
                 StatusMessage = $"⛔ Failed to load gump from server: {ex.Message}";
             }
         });
+    }
+
+    private void OnOpenGumpsReceived(string playerName, int playerSerial, List<RemoteOpenGumpInfo> gumps)
+    {
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            RemoteOpenGumps.Clear();
+            foreach (var g in gumps)
+                RemoteOpenGumps.Add(g);
+            SelectedRemoteOpenGump = RemoteOpenGumps.LastOrDefault();
+            LogSim($"Found {gumps.Count} open gump(s) on {playerName}.");
+        });
+    }
+
+    [RelayCommand]
+    private void RefreshRemoteOpenGumps()
+    {
+        ServerLinkService.Instance.RequestOpenGumps(SubjectPlayerSerial);
+    }
+
+    [RelayCommand]
+    private void LoadSelectedRemoteOpenGump(RemoteOpenGumpInfo? target)
+    {
+        var gump = target ?? SelectedRemoteOpenGump;
+        if (gump is null) return;
+        ServerLinkService.Instance.FetchOpenGump(gump.PlayerSerial, gump.Index, gump.ClassName);
+    }
+
+    /// <summary>
+    /// Scans a server Scripts directory, updates IndexedScripts, persists the path on ActiveProfile,
+    /// and attempts to link the currently open document if unlinked.
+    /// </summary>
+    public async Task IndexServerScriptsAsync(string scriptsPath, IProgress<(int scanned, int found)>? progress = null)
+    {
+        if (string.IsNullOrWhiteSpace(scriptsPath) || !Directory.Exists(scriptsPath))
+            return;
+
+        ServerScriptsPath = scriptsPath;
+        if (ActiveProfile is not null)
+        {
+            ActiveProfile.ServerScriptsPath = scriptsPath;
+            try { await GumpForge.Core.Serialization.ProfileSerializer.SaveAsync(ActiveProfile); } catch { }
+        }
+
+        var indexer = new GumpForge.ScriptAnalysis.ScriptIndexer();
+        IndexedScripts = await indexer.ScanDirectoryAsync(scriptsPath, progress);
+
+        if (string.IsNullOrEmpty(Document.SourceScriptPath))
+        {
+            TryLinkDocumentToServerScript(Document);
+            UpdateLinkedScriptLabel();
+        }
+
+        IndexedScriptsUpdated?.Invoke();
+        StatusMessage = $"📜 Indexed {IndexedScripts.Count} gump scripts in {Path.GetFileName(scriptsPath)}";
+    }
+
+    /// <summary>
+    /// Matches a GumpDocument (e.g. captured via Live Link) to its .cs file in IndexedScripts
+    /// and attaches Roslyn SourceInfo provenance to matching elements for safe in-place patching.
+    /// </summary>
+    public bool TryLinkDocumentToServerScript(GumpDocument doc)
+    {
+        if (IndexedScripts.Count == 0 || string.IsNullOrWhiteSpace(doc.GumpClassName))
+            return false;
+
+        var matched = IndexedScripts.FirstOrDefault(s =>
+            s.DeclaredClassNames.Any(c => c.Equals(doc.GumpClassName, StringComparison.OrdinalIgnoreCase)))
+            ?? IndexedScripts.FirstOrDefault(s =>
+                Path.GetFileNameWithoutExtension(s.FileName).Equals(doc.GumpClassName, StringComparison.OrdinalIgnoreCase));
+
+        if (matched is null) return false;
+
+        doc.SourceScriptPath = matched.FilePath;
+
+        // If this is a server Gump (not client-synthesized) whose elements lack SourceInfo (e.g. Live Link capture),
+        // run a Roslyn parse pass with active Player Context to bind element SourceInfo spans for safe C# patching!
+        if (!doc.IsClientSynthesized && doc.GetAllElements().Any(e => e.SourceInfo is null))
+        {
+            try
+            {
+                var parser = new GumpForge.Parsers.ServUoParser { SourceFilePath = matched.FilePath };
+                if (SelectedPlayerContext is not null)
+                {
+                    foreach (var v in SelectedPlayerContext.Variables)
+                        parser.EvaluationContext[v.Name] = v.Value;
+                }
+                var parsed = parser.Parse(matched.Content);
+                if (parsed.Document is not null)
+                {
+                    AttachSourceProvenanceFromParsed(doc, parsed.Document);
+                }
+            }
+            catch
+            {
+                // Non-fatal: SourceScriptPath is still linked for manual diffing/patching
+            }
+        }
+
+        return true;
+    }
+
+    private static void AttachSourceProvenanceFromParsed(GumpDocument liveDoc, GumpDocument parsedDoc)
+    {
+        var parsedElements = parsedDoc.GetAllElements()
+            .Where(e => e.SourceInfo is not null)
+            .ToList();
+
+        foreach (var liveEl in liveDoc.GetAllElements())
+        {
+            if (liveEl.SourceInfo is not null) continue;
+
+            var match = parsedElements.FirstOrDefault(p =>
+                p.ElementType == liveEl.ElementType &&
+                p.Page == liveEl.Page &&
+                p.X == liveEl.X &&
+                p.Y == liveEl.Y &&
+                PrimaryArtKey(p) == PrimaryArtKey(liveEl))
+                ?? parsedElements.FirstOrDefault(p =>
+                    p.ElementType == liveEl.ElementType &&
+                    p.Page == liveEl.Page &&
+                    PrimaryArtKey(p) == PrimaryArtKey(liveEl) &&
+                    Math.Abs(p.X - liveEl.X) <= 4 &&
+                    Math.Abs(p.Y - liveEl.Y) <= 4);
+
+            if (match?.SourceInfo is not null)
+            {
+                liveEl.SourceInfo = match.SourceInfo.Clone();
+            }
+        }
+    }
+
+    private static int PrimaryArtKey(GumpElement el) => el switch
+    {
+        GumpBackground bg => bg.GumpId,
+        GumpImage img => img.GumpId,
+        GumpImageTiled t => t.GumpId,
+        GumpButton b => b.NormalId,
+        GumpCheck c => c.InactiveId,
+        GumpRadio r => r.InactiveId,
+        GumpItem it => it.ItemId,
+        _ => 0
+    };
+
+    public void UpdateLinkedScriptLabel()
+    {
+        if (!string.IsNullOrWhiteSpace(Document.SourceScriptPath))
+        {
+            string kind = Document.IsClientSynthesized ? " [Client-Synthesized]" : "";
+            LinkedSourceScriptLabel = $"📄 {Path.GetFileName(Document.SourceScriptPath)}{kind}";
+        }
+        else if (Document.IsClientSynthesized)
+        {
+            LinkedSourceScriptLabel = "📦 Client-Synthesized (no .cs linked)";
+        }
+        else
+        {
+            LinkedSourceScriptLabel = "Unlinked";
+        }
+    }
+
+    public Func<int, (int Width, int Height)?> GetAssetDimensionsDelegate() =>
+        id => AssetManager.Instance.IsLoaded ? AssetManager.Instance.GetDimensions(id) : null;
+
+    [RelayCommand]
+    private void NewFromCustomTemplate(GumpStyleTemplate? template)
+    {
+        var target = template ?? SelectedCustomTemplate;
+        if (target is null) return;
+
+        var doc = TemplateExtractor.CreateSampleDocument(target, TemplateLibrary.BuildLookup(), GetAssetDimensionsDelegate());
+        ResolveElementDimensions(doc);
+        Document = doc;
+        Document.PropertyChanged += (_, _) => RegenerateCode();
+        UndoStack.Clear();
+        Selection.ClearSelection();
+        ActivePage = 0;
+        Canvas.Document = Document;
+        Canvas.ActivePage = 0;
+        Layers.Document = Document;
+        CodePanel.Document = Document;
+        UpdateLinkedScriptLabel();
+        RegenerateCode();
+        Title = $"GumpForge — {doc.GumpClassName} (from {target.Name})";
+        StatusMessage = $"Created new gump from template '{target.Name}'";
     }
 
     private void OnNotificationReceived(string message)
@@ -1921,14 +2185,25 @@ public partial class MainWindowViewModel : ViewModelBase
 public partial class AssetBrowserViewModel : ViewModelBase
 
 {
+    public const int PageSize = 150;
+
     [ObservableProperty] private string _filterText = string.Empty;
     [ObservableProperty] private int _filterIdStart;
     [ObservableProperty] private int _filterIdEnd = 65535;
     [ObservableProperty] private bool _showCustomOnly;
     [ObservableProperty] private bool _isLoading;
+    [ObservableProperty] private string _loadingStatusText = "⏳ Loading assets...";
     [ObservableProperty] private int _totalAssets;
+    [ObservableProperty] private int _filteredCount;
+    [ObservableProperty] private int _currentPage = 1;
+    [ObservableProperty] private int _totalPages = 1;
+    [ObservableProperty] private string _pageSummaryText = "Page 1 / 1";
+    [ObservableProperty] private bool _canPrevPage;
+    [ObservableProperty] private bool _canNextPage;
     [ObservableProperty] private AssetThumbnail? _selectedThumbnail;
     [ObservableProperty] private string? _filterCollectionId;
+
+    private List<AssetThumbnail> _filteredThumbnails = [];
 
     /// <summary>Whether multi-tag filter requires ALL tags (true=AND) or ANY tag (false=OR).</summary>
     [ObservableProperty] private bool _filterTagsRequireAll = true;
@@ -2038,9 +2313,9 @@ public partial class AssetBrowserViewModel : ViewModelBase
         ApplyFilter();
     }
 
-    public void ApplyFilter()
+    public void ApplyFilter(bool resetPage = true)
     {
-        Thumbnails.Clear();
+        var matches = new List<AssetThumbnail>();
 
         foreach (var thumb in AllThumbnails)
         {
@@ -2087,14 +2362,12 @@ public partial class AssetBrowserViewModel : ViewModelBase
 
                 if (FilterTagsRequireAll)
                 {
-                    // AND: asset must have ALL filter tags
                     bool hasAll = FilterTags.All(ft =>
                         allTags.Any(t => t.Equals(ft, StringComparison.OrdinalIgnoreCase)));
                     if (!hasAll) continue;
                 }
                 else
                 {
-                    // OR: asset must have ANY filter tag
                     bool hasAny = FilterTags.Any(ft =>
                         allTags.Any(t => t.Equals(ft, StringComparison.OrdinalIgnoreCase)));
                     if (!hasAny) continue;
@@ -2108,7 +2381,6 @@ public partial class AssetBrowserViewModel : ViewModelBase
                 bool matchesHex = thumb.Label.Contains(ft, StringComparison.OrdinalIgnoreCase);
                 bool matchesDec = thumb.GumpId.ToString().Contains(ft);
 
-                // Also search display name and tags from profile
                 bool matchesMeta = false;
                 if (meta is not null)
                 {
@@ -2118,7 +2390,6 @@ public partial class AssetBrowserViewModel : ViewModelBase
                                   meta.AutoTags.Any(t => t.Contains(ft, StringComparison.OrdinalIgnoreCase));
                 }
 
-                // Also check collection names
                 if (!matchesMeta && Profile is not null)
                 {
                     matchesMeta = Profile.Collections
@@ -2130,7 +2401,49 @@ public partial class AssetBrowserViewModel : ViewModelBase
                     continue;
             }
 
-            Thumbnails.Add(thumb);
+            matches.Add(thumb);
+        }
+
+        _filteredThumbnails = matches;
+        FilteredCount = matches.Count;
+        TotalPages = Math.Max(1, (matches.Count + PageSize - 1) / PageSize);
+        if (resetPage || CurrentPage > TotalPages)
+            CurrentPage = 1;
+
+        RefreshCurrentPage();
+    }
+
+    private void RefreshCurrentPage()
+    {
+        CurrentPage = Math.Clamp(CurrentPage, 1, Math.Max(1, TotalPages));
+        PageSummaryText = $"Page {CurrentPage} / {TotalPages}";
+        CanPrevPage = CurrentPage > 1;
+        CanNextPage = CurrentPage < TotalPages;
+
+        Thumbnails.Clear();
+        int skip = (CurrentPage - 1) * PageSize;
+        int take = Math.Min(PageSize, Math.Max(0, _filteredThumbnails.Count - skip));
+        for (int i = 0; i < take; i++)
+            Thumbnails.Add(_filteredThumbnails[skip + i]);
+    }
+
+    [RelayCommand]
+    private void PrevAssetPage()
+    {
+        if (CurrentPage > 1)
+        {
+            CurrentPage--;
+            RefreshCurrentPage();
+        }
+    }
+
+    [RelayCommand]
+    private void NextAssetPage()
+    {
+        if (CurrentPage < TotalPages)
+        {
+            CurrentPage++;
+            RefreshCurrentPage();
         }
     }
 
@@ -2357,6 +2670,9 @@ public class AssetThumbnail
     public string Label => $"0x{GumpId:X4}";
     public string SizeLabel => $"{Width}×{Height}";
     public byte[]? PixelData { get; init; }
+    public byte[]? ThumbnailPixels { get; init; }
+    public int ThumbnailWidth { get; init; }
+    public int ThumbnailHeight { get; init; }
 
     /// <summary>User-assigned display name from profile metadata.</summary>
     public string? DisplayName { get; set; }
@@ -2380,8 +2696,13 @@ public class AssetThumbnail
     {
         get
         {
-            if (_bitmap is null && PixelData is not null)
-                _bitmap = Helpers.BitmapHelper.CreateThumbnail(PixelData, Width, Height, 56);
+            if (_bitmap is null)
+            {
+                if (ThumbnailPixels is not null && ThumbnailWidth > 0 && ThumbnailHeight > 0)
+                    _bitmap = Helpers.BitmapHelper.CreateBitmap(ThumbnailPixels, ThumbnailWidth, ThumbnailHeight);
+                else if (PixelData is not null)
+                    _bitmap = Helpers.BitmapHelper.CreateThumbnail(PixelData, Width, Height, 56);
+            }
             return _bitmap;
         }
     }
@@ -2404,7 +2725,22 @@ public partial class CanvasViewModel : ViewModelBase
     [ObservableProperty] private bool _isSimulationMode;
     [ObservableProperty] private GumpTextEntry? _focusedTextEntry;
     
+    // Template Preview / Diff Overlay Support
+    public bool IsPreviewReadOnly { get; set; }
+    public HashSet<Guid> HighlightModifiedIds { get; set; } = [];
+    public HashSet<Guid> HighlightAddedIds { get; set; } = [];
+    public HashSet<Guid> HighlightOptedOutIds { get; set; } = [];
+
     public event Action<GumpElement>? ElementClickedInSimulation;
+    public event Action<GumpElement>? ElementClickedInPreview;
+    public event Action? RepaintRequested;
+
+    public void RequestRepaint() => RepaintRequested?.Invoke();
+
+    public void TriggerPreviewClick(GumpElement element)
+    {
+        ElementClickedInPreview?.Invoke(element);
+    }
 
     public SelectionManager Selection { get; }
     public UndoStack UndoStack { get; }

@@ -44,8 +44,8 @@ public class GumpMulReader : IDisposable
 
     public GumpMulReader(string indexPath, string dataPath)
     {
-        _indexStream = File.OpenRead(indexPath);
-        _dataStream = File.OpenRead(dataPath);
+        _indexStream = new FileStream(indexPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        _dataStream = new FileStream(dataPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
         _indexReader = new BinaryReader(_indexStream);
         _dataReader = new BinaryReader(_dataStream);
         _entryCount = (int)(_indexStream.Length / 12);
@@ -64,6 +64,31 @@ public class GumpMulReader : IDisposable
         uint length = _indexReader.ReadUInt32();
 
         return lookup != 0xFFFFFFFF && length > 0;
+    }
+
+    /// <summary>
+    /// Reads only the (Width, Height) of a gump directly from gumpidx.mul without decompressing pixels.
+    /// </summary>
+    public (int Width, int Height)? ReadGumpDimensions(int gumpId)
+    {
+        if (gumpId < 0 || gumpId >= _entryCount)
+            return null;
+
+        _indexStream.Seek(gumpId * 12, SeekOrigin.Begin);
+        uint lookup = _indexReader.ReadUInt32();
+        uint length = _indexReader.ReadUInt32();
+        uint extra = _indexReader.ReadUInt32();
+
+        if (lookup == 0xFFFFFFFF || length == 0)
+            return null;
+
+        int width = (int)((extra >> 16) & 0xFFFF);
+        int height = (int)(extra & 0xFFFF);
+
+        if (width <= 0 || height <= 0 || width > 4096 || height > 4096)
+            return null;
+
+        return (width, height);
     }
 
     /// <summary>

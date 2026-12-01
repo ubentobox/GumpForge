@@ -72,8 +72,74 @@ public partial class GumpDocument : ObservableObject
     /// <summary>Path to the project file on disk, if saved.</summary>
     [ObservableProperty] private string? _filePath;
 
+    /// <summary>Path to the server C# script this document was parsed from or linked to.</summary>
+    [ObservableProperty] private string? _sourceScriptPath;
+
+    /// <summary>True if this gump was synthesized for a client-rendered item (Spellbook, Container, BaseBook).</summary>
+    [ObservableProperty] private bool _isClientSynthesized;
+
+    /// <summary>ID of the last style/layout template applied to this document.</summary>
+    [ObservableProperty] private string? _appliedTemplateId;
+
+    /// <summary>Display name of the last style/layout template applied to this document.</summary>
+    [ObservableProperty] private string? _appliedTemplateName;
+
     /// <summary>Whether the document has unsaved changes.</summary>
     [ObservableProperty] private bool _isDirty;
+
+    /// <summary>
+    /// Creates a deep clone of this document preserving element IDs and provenance
+    /// (used for side-by-side preview and template diffing without mutating the live canvas).
+    /// </summary>
+    public GumpDocument CloneDocument()
+    {
+        var clone = new GumpDocument
+        {
+            Name = Name,
+            GumpClassName = GumpClassName,
+            Namespace = Namespace,
+            CanvasWidth = CanvasWidth,
+            CanvasHeight = CanvasHeight,
+            GumpX = GumpX,
+            GumpY = GumpY,
+            TargetEmulator = TargetEmulator,
+            IsDraggable = IsDraggable,
+            IsClosable = IsClosable,
+            IsResizable = IsResizable,
+            IsDisposable = IsDisposable,
+            FilePath = FilePath,
+            SourceScriptPath = SourceScriptPath,
+            IsClientSynthesized = IsClientSynthesized,
+            AppliedTemplateId = AppliedTemplateId,
+            AppliedTemplateName = AppliedTemplateName,
+            IsDirty = IsDirty
+        };
+
+        clone.Pages.Clear();
+        foreach (var page in Pages)
+        {
+            var clonedPage = new GumpPage(page.PageNumber) { Name = page.Name };
+            foreach (var element in page.Elements)
+                clonedPage.Elements.Add(element.ClonePreservingIdentity());
+            clone.Pages.Add(clonedPage);
+        }
+
+        if (clone.Pages.Count == 0)
+            clone.Pages.Add(new GumpPage(0));
+
+        foreach (var asset in CustomAssets)
+        {
+            clone.CustomAssets.Add(new CustomAssetEntry
+            {
+                GumpId = asset.GumpId,
+                SourcePath = asset.SourcePath,
+                FileHash = asset.FileHash,
+                Tag = asset.Tag
+            });
+        }
+
+        return clone;
+    }
 
     /// <summary>
     /// Gets all elements across all pages, recursively flattening groups.

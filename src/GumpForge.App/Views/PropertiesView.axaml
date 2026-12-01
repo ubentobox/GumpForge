@@ -50,7 +50,7 @@
                         <Border Width="10" Height="10" CornerRadius="5"
                                 Background="{Binding Selection.PrimarySelection.ColorTag, Converter={x:Static conv:ColorTagToBrushConverter.Instance}}"
                                 VerticalAlignment="Center"/>
-                        <ComboBox SelectedItem="{Binding Selection.PrimarySelection.ColorTag}"
+                        <ComboBox SelectionChanged="ColorTag_SelectionChanged"
                                   FontSize="10" Background="#0a0a1a" Foreground="#ccc" BorderBrush="#333"
                                   MinWidth="80" MaxHeight="24" Padding="4,2">
                             <ComboBoxItem Content="None" Tag=""/>
@@ -67,7 +67,7 @@
                     <TextBlock Text="Type Properties" FontWeight="Bold" Foreground="#a0a" FontSize="11" Margin="0,6,0,2"/>
                     <ItemsControl ItemsSource="{Binding Properties.ElementProperties}">
                         <ItemsControl.ItemTemplate>
-                            <DataTemplate>
+                            <DataTemplate x:DataType="vm:ElementPropertyItem">
                                 <Grid ColumnDefinitions="65,*" Margin="0,2">
                                     <TextBlock Text="{Binding Label}" Foreground="#888" FontSize="10" VerticalAlignment="Center"/>
                                     <TextBox Grid.Column="1" Text="{Binding Value, Mode=TwoWay}" FontSize="10"

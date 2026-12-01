@@ -1,0 +1,242 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="using:GumpForge.App.Controls"
+        xmlns:services="using:GumpForge.Core.Services"
+        x:Class="GumpForge.App.Views.TemplateApprovalWindow"
+        Title="GumpForge — Template Approval &amp; Preview"
+        Width="1340" Height="850"
+        MinWidth="1040" MinHeight="660"
+        Background="#1a1a2e"
+        WindowStartupLocation="CenterOwner">
+
+    <Window.Styles>
+        <Style Selector="TextBlock">
+            <Setter Property="Foreground" Value="#e0e0e0"/>
+        </Style>
+        <Style Selector="Button.bar-btn">
+            <Setter Property="Background" Value="#0f3460"/>
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="CornerRadius" Value="3"/>
+            <Setter Property="Padding" Value="8,4"/>
+            <Setter Property="FontSize" Value="11"/>
+        </Style>
+    </Window.Styles>
+
+    <DockPanel Margin="10">
+        <!-- TOP HEADER BAR -->
+        <Border DockPanel.Dock="Top" Background="#16213e" BorderBrush="#2a2a50" BorderThickness="1"
+                CornerRadius="4" Padding="10,7" Margin="0,0,0,8">
+            <Grid ColumnDefinitions="*,Auto,Auto,Auto">
+                <StackPanel Spacing="2">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBlock Name="HeaderTitle" Text="✨ Apply Template Preview" FontSize="15" FontWeight="Bold" Foreground="#e94560"/>
+                        <Border Name="SourceBadge" Background="#0f3460" CornerRadius="3" Padding="6,2" VerticalAlignment="Center">
+                            <TextBlock Name="SourceBadgeText" Text="Canvas Only" FontSize="10" Foreground="#a5c8d6"/>
+                        </Border>
+                    </StackPanel>
+                    <TextBlock Name="HeaderSubtitle" Text="Review visual and C# changes. Uncheck categories, items, or click elements on the After canvas to opt out."
+                               FontSize="10" Foreground="#999"/>
+                </StackPanel>
+
+                <!-- Page Navigation (synced across Before & After) -->
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" Margin="12,0">
+                    <Button Content="◀" Click="PrevPage_Click" Classes="bar-btn" ToolTip.Tip="Previous Page"/>
+                    <TextBlock Name="PageLabel" Text="Page 0" VerticalAlignment="Center" FontSize="11" FontWeight="Bold" Foreground="#e94560" Margin="4,0"/>
+                    <Button Content="▶" Click="NextPage_Click" Classes="bar-btn" ToolTip.Tip="Next Page"/>
+                </StackPanel>
+
+                <!-- Synced Zoom -->
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" Margin="8,0">
+                    <Button Content="−" Click="ZoomOut_Click" Classes="bar-btn"/>
+                    <TextBlock Name="ZoomLabel" Text="100%" VerticalAlignment="Center" FontSize="11" Foreground="#a5c8d6" Width="42" TextAlignment="Center"/>
+                    <Button Content="+" Click="ZoomIn_Click" Classes="bar-btn"/>
+                    <Button Content="Fit" Click="ZoomFit_Click" Classes="bar-btn"/>
+                </StackPanel>
+
+                <CheckBox Grid.Column="3" Name="SyncLoopClickCheck" Content="Sync Loop Clicks" IsChecked="True"
+                          FontSize="10" Foreground="#ccc" VerticalAlignment="Center" Margin="8,0,0,0"
+                          ToolTip.Tip="When clicking a loop-generated element on the preview canvas, toggle all instances of that C# loop call together"/>
+            </Grid>
+        </Border>
+
+        <!-- BOTTOM ACTION BAR -->
+        <Border DockPanel.Dock="Bottom" Background="#16213e" BorderBrush="#2a2a50" BorderThickness="1"
+                CornerRadius="4" Padding="10,8" Margin="0,8,0,0">
+            <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto">
+                <TextBlock Name="CommitSummaryLabel" Text="Applying 0 of 0 changes" VerticalAlignment="Center"
+                           Foreground="#8af" FontSize="12" FontWeight="SemiBold"/>
+                <Button Grid.Column="1" Content="Cancel" Click="Cancel_Click"
+                        Background="#1a1a2e" Foreground="#ccc" Padding="14,6" CornerRadius="3" Margin="0,0,8,0"/>
+                <Button Grid.Column="2" Name="CommitCanvasBtn" Content="✓ Commit to Canvas" Click="CommitCanvas_Click"
+                        Background="#0f3460" Foreground="White" FontWeight="Bold" Padding="14,6" CornerRadius="3" Margin="0,0,8,0"/>
+                <Button Grid.Column="3" Name="DeployScriptBtn" Content="🚀 Commit &amp; Deploy to .cs (.bak)" Click="CommitAndDeploy_Click"
+                        Background="#2ed573" Foreground="#0a0a1a" FontWeight="Bold" Padding="14,6" CornerRadius="3" Margin="0,0,8,0" IsVisible="False"/>
+                <Button Grid.Column="4" Name="ScaffoldCompanionBtn" Content="✨ Commit &amp; Save Companion Gump..." Click="CommitAndScaffold_Click"
+                        Background="#e94560" Foreground="White" FontWeight="Bold" Padding="14,6" CornerRadius="3" IsVisible="False"/>
+            </Grid>
+        </Border>
+
+        <!-- MAIN BODY: LEFT OPT-OUT CHECKLIST + RIGHT PREVIEW / DIFF TABS -->
+        <Grid ColumnDefinitions="360,8,*">
+            <!-- LEFT: Hierarchical Opt-Out Checklist & Warnings -->
+            <Border Grid.Column="0" Background="#12122a" BorderBrush="#1a1a40" BorderThickness="1" CornerRadius="4" Padding="8">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Top" Spacing="6" Margin="0,0,0,6">
+                        <TextBlock Text="☑ Changes &amp; Opt-Out Checklist" FontSize="13" FontWeight="Bold" Foreground="#e94560"/>
+                        <StackPanel Orientation="Horizontal" Spacing="4">
+                            <Button Content="Enable All" Click="EnableAll_Click" Classes="bar-btn"/>
+                            <Button Content="Opt Out All" Click="OptOutAll_Click" Classes="bar-btn"/>
+                            <Button Content="Reset Defaults" Click="ResetDefaults_Click" Classes="bar-btn"/>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <!-- Live Warnings Panel -->
+                    <Border DockPanel.Dock="Bottom" Name="WarningsBorder" Background="#3a2a14" BorderBrush="#e9a045"
+                            BorderThickness="1" CornerRadius="4" Padding="6" Margin="0,6,0,0" IsVisible="False">
+                        <StackPanel Spacing="3">
+                            <TextBlock Name="WarningsHeader" Text="⚠ Warnings" FontSize="11" FontWeight="Bold" Foreground="#ffd27d"/>
+                            <ScrollViewer MaxHeight="110">
+                                <ItemsControl Name="WarningsList">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="x:String">
+                                            <TextBlock Text="{Binding}" FontSize="10" Foreground="#ffe2a8" TextWrapping="Wrap" Margin="0,1"/>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Category → Individual Element Tree -->
+                    <ScrollViewer>
+                        <ItemsControl Name="CategoriesItemsControl">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="services:TemplateChangeCategory">
+                                    <Border Background="#0a0a1a" BorderBrush="#1f2544" BorderThickness="1" CornerRadius="4" Padding="6" Margin="0,0,0,6">
+                                        <StackPanel Spacing="4">
+                                            <Grid ColumnDefinitions="Auto,*,Auto">
+                                                <CheckBox Grid.Column="0" IsChecked="{Binding IsEnabled, Mode=TwoWay}" VerticalAlignment="Center"/>
+                                                <TextBlock Grid.Column="1" Text="{Binding HeaderText}" FontWeight="Bold" FontSize="11"
+                                                           Foreground="#e0e0e0" VerticalAlignment="Center" Margin="4,0"/>
+                                                <ToggleButton Grid.Column="2" IsChecked="{Binding IsExpanded, Mode=TwoWay}"
+                                                              Content="▾" FontSize="10" Padding="5,1" Background="#16213e" Foreground="#aaa"/>
+                                            </Grid>
+
+                                            <ItemsControl ItemsSource="{Binding Items}" IsVisible="{Binding IsExpanded}" Margin="14,2,0,0">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate x:DataType="services:TemplateChangeItem">
+                                                        <Border Padding="4,3" Margin="0,1" CornerRadius="3" Background="#12162b">
+                                                            <Grid ColumnDefinitions="Auto,*">
+                                                                <CheckBox Grid.Column="0" IsChecked="{Binding IsEnabled, Mode=TwoWay}" VerticalAlignment="Top" Margin="0,0,4,0"/>
+                                                                <StackPanel Grid.Column="1" Spacing="1">
+                                                                    <WrapPanel Orientation="Horizontal">
+                                                                        <TextBlock Text="{Binding DisplayTitle}" FontSize="10" FontWeight="SemiBold" Foreground="#dce6f5"/>
+                                                                        <Border Background="#1c2c4c" CornerRadius="2" Padding="3,0" Margin="4,0,0,0">
+                                                                            <TextBlock Text="{Binding PageBadge}" FontSize="8" Foreground="#88b8ff"/>
+                                                                        </Border>
+                                                                        <Border Background="#2f1c4c" CornerRadius="2" Padding="3,0" Margin="4,0,0,0" IsVisible="{Binding HasLoopBadge}">
+                                                                            <TextBlock Text="{Binding LoopBadge}" FontSize="8" Foreground="#d4a8ff"/>
+                                                                        </Border>
+                                                                        <Border Background="#4a3010" CornerRadius="2" Padding="3,0" Margin="4,0,0,0" IsVisible="{Binding HasWarning}"
+                                                                                ToolTip.Tip="{Binding WarningMessage}">
+                                                                            <TextBlock Text="⚠" FontSize="8" Foreground="#ffd27d"/>
+                                                                        </Border>
+                                                                    </WrapPanel>
+                                                                    <TextBlock Text="{Binding DetailSummary}" FontSize="9" Foreground="#8b99b0" TextWrapping="Wrap"/>
+                                                                </StackPanel>
+                                                            </Grid>
+                                                        </Border>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </DockPanel>
+            </Border>
+
+            <GridSplitter Grid.Column="1" Background="#1a1a2e" ResizeDirection="Columns"/>
+
+            <!-- RIGHT: Visual Before/After & C# Diff / Companion Tabs -->
+            <Border Grid.Column="2" Background="#12122a" BorderBrush="#1a1a40" BorderThickness="1" CornerRadius="4" Padding="6">
+                <TabControl Name="PreviewTabs" Background="Transparent">
+                    <!-- TAB 1: Side-by-side Visual Preview -->
+                    <TabItem Header="👁 Visual Preview (Before / After)">
+                        <DockPanel Margin="2">
+                            <Border DockPanel.Dock="Bottom" Background="#0f1a2e" CornerRadius="3" Padding="8,4" Margin="0,6,0,0">
+                                <StackPanel Orientation="Horizontal" Spacing="14">
+                                    <TextBlock Text="🟠 Amber = Modified" FontSize="10" Foreground="#f59e0b"/>
+                                    <TextBlock Text="🟢 Green = Added by Template" FontSize="10" Foreground="#22c55e"/>
+                                    <TextBlock Text="🔴 Dashed Red = Opted Out" FontSize="10" Foreground="#ef4444"/>
+                                    <TextBlock Text="💡 Tip: Click any element on the After canvas to opt it in/out immediately." FontSize="10" Foreground="#a5c8d6"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Grid ColumnDefinitions="*,8,*">
+                                <DockPanel Grid.Column="0">
+                                    <Border DockPanel.Dock="Top" Background="#16213e" Padding="8,4" CornerRadius="3,3,0,0">
+                                        <TextBlock Text="BEFORE (Original)" FontWeight="Bold" FontSize="11" Foreground="#aaa"/>
+                                    </Border>
+                                    <Border Background="#0a0a1a" BorderBrush="#1a1a40" BorderThickness="1" ClipToBounds="True">
+                                        <controls:GumpCanvasControl Name="BeforeCanvas"/>
+                                    </Border>
+                                </DockPanel>
+
+                                <GridSplitter Grid.Column="1" Background="#1a1a2e" ResizeDirection="Columns"/>
+
+                                <DockPanel Grid.Column="2">
+                                    <Border DockPanel.Dock="Top" Background="#16213e" Padding="8,4" CornerRadius="3,3,0,0">
+                                        <TextBlock Text="AFTER (Templated — Click Element to Opt Out)" FontWeight="Bold" FontSize="11" Foreground="#2ed573"/>
+                                    </Border>
+                                    <Border Background="#0a0a1a" BorderBrush="#2a3a50" BorderThickness="1" ClipToBounds="True">
+                                        <controls:GumpCanvasControl Name="AfterCanvas"/>
+                                    </Border>
+                                </DockPanel>
+                            </Grid>
+                        </DockPanel>
+                    </TabItem>
+
+                    <!-- TAB 2: C# Script Patch Diff / Companion Gump -->
+                    <TabItem Name="CSharpDiffTab" Header="💻 C# Patch Diff">
+                        <DockPanel Margin="4">
+                            <!-- Top bar inside C# tab -->
+                            <Border DockPanel.Dock="Top" Background="#16213e" CornerRadius="4" Padding="8" Margin="0,0,0,6">
+                                <Grid ColumnDefinitions="*,Auto,Auto">
+                                    <StackPanel Spacing="2">
+                                        <TextBlock Name="DiffStatusTitle" Text="No .cs script linked" FontWeight="Bold" FontSize="12" Foreground="#e94560"/>
+                                        <TextBlock Name="DiffStatusSubtitle" Text="" FontSize="10" Foreground="#a5c8d6" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                    <Button Grid.Column="1" Name="LinkScriptBtn" Content="🔗 Link to .cs File..." Click="LinkScript_Click"
+                                            Classes="bar-btn" Margin="8,0,0,0"/>
+                                    <Button Grid.Column="2" Name="CopyHookSnippetBtn" Content="📋 Copy OnDoubleClick Hook" Click="CopyHookSnippet_Click"
+                                            Classes="bar-btn" Margin="8,0,0,0" IsVisible="False"/>
+                                </Grid>
+                            </Border>
+
+                            <!-- Client-rendered companion hook panel (shown only when IsClientSynthesized) -->
+                            <Border DockPanel.Dock="Bottom" Name="CompanionHookPanel" Background="#0f1a2e" BorderBrush="#2a3a50"
+                                    BorderThickness="1" CornerRadius="4" Padding="8" Margin="0,6,0,0" IsVisible="False">
+                                <StackPanel Spacing="4">
+                                    <TextBlock Text="Optional OnDoubleClick() Hook Snippet for the Item Script:" FontSize="11" FontWeight="Bold" Foreground="#ffd27d"/>
+                                    <TextBox Name="HookSnippetBox" IsReadOnly="True" AcceptsReturn="True" Height="130"
+                                             FontFamily="Cascadia Code,Consolas,monospace" FontSize="11"
+                                             Background="#0a0a1a" Foreground="#c8e6c9" BorderBrush="#1a1a40"/>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Unified Diff / Companion Gump Source Viewer -->
+                            <TextBox Name="DiffTextBox" IsReadOnly="True" AcceptsReturn="True"
+                                     FontFamily="Cascadia Code,Consolas,monospace" FontSize="11"
+                                     Background="#0a0a1a" Foreground="#dce6f5" BorderBrush="#1a1a40"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                                     ScrollViewer.VerticalScrollBarVisibility="Auto"/>
+                        </DockPanel>
+                    </TabItem>
+                </TabControl>
+            </Border>
+        </Grid>
+    </DockPanel>
+</Window>

@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:GumpForge.App.ViewModels"
+             xmlns:models="using:GumpForge.Core.Models"
              xmlns:conv="using:GumpForge.App.Converters"
              x:Class="GumpForge.App.Views.AssetBrowserView"
              x:DataType="vm:MainWindowViewModel">
@@ -58,17 +59,33 @@
             </StackPanel>
         </Border>
 
-        <!-- Import + Place buttons -->
+        <!-- Pagination + Import + Place buttons -->
         <Border DockPanel.Dock="Bottom" Padding="6,4" Background="#16213e">
             <StackPanel Spacing="4">
-                <TextBlock FontSize="10" Foreground="#666" HorizontalAlignment="Center" Margin="0,0,0,2">
-                    <TextBlock.Text>
-                        <MultiBinding StringFormat="Showing {0} of {1}">
-                            <Binding Path="AssetBrowser.Thumbnails.Count"/>
-                            <Binding Path="AssetBrowser.TotalAssets"/>
-                        </MultiBinding>
-                    </TextBlock.Text>
-                </TextBlock>
+                <Grid ColumnDefinitions="Auto,*,Auto" Margin="0,0,0,2">
+                    <Button Grid.Column="0" Content="◀" FontSize="9" Padding="6,2"
+                            Command="{Binding AssetBrowser.PrevAssetPageCommand}"
+                            IsEnabled="{Binding AssetBrowser.CanPrevPage}"
+                            Background="#0f3460" Foreground="White" CornerRadius="3"
+                            ToolTip.Tip="Previous asset page"/>
+                    <StackPanel Grid.Column="1" HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding AssetBrowser.PageSummaryText}" FontSize="10" Foreground="#c8d6e5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                        <TextBlock FontSize="9" Foreground="#777" HorizontalAlignment="Center">
+                            <TextBlock.Text>
+                                <MultiBinding StringFormat="Showing {0} of {1} matched ({2} total)">
+                                    <Binding Path="AssetBrowser.Thumbnails.Count"/>
+                                    <Binding Path="AssetBrowser.FilteredCount"/>
+                                    <Binding Path="AssetBrowser.TotalAssets"/>
+                                </MultiBinding>
+                            </TextBlock.Text>
+                        </TextBlock>
+                    </StackPanel>
+                    <Button Grid.Column="2" Content="▶" FontSize="9" Padding="6,2"
+                            Command="{Binding AssetBrowser.NextAssetPageCommand}"
+                            IsEnabled="{Binding AssetBrowser.CanNextPage}"
+                            Background="#0f3460" Foreground="White" CornerRadius="3"
+                            ToolTip.Tip="Next asset page"/>
+                </Grid>
                 <Button Content="📌 Place on Canvas" HorizontalAlignment="Stretch"
                         Command="{Binding AssetBrowser.PlaceSelectedAssetCommand}"
                         Background="#0f3460" Foreground="White" FontWeight="Bold" CornerRadius="3" Padding="0,6"/>
@@ -78,8 +95,9 @@
         </Border>
 
         <!-- ── Asset Metadata Panel ── -->
-        <Border DockPanel.Dock="Bottom" Padding="6,4" Background="#12122a"
+        <Border DockPanel.Dock="Bottom" Padding="6,4" Background="#12122a" MaxHeight="175"
                 IsVisible="{Binding AssetBrowser.SelectedThumbnail, Converter={x:Static ObjectConverters.IsNotNull}}">
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
             <StackPanel Spacing="4">
                 <StackPanel Orientation="Horizontal" Spacing="6">
                     <TextBlock Text="🏷️ Asset Metadata" FontWeight="Bold" FontSize="11" Foreground="#e94560"/>
@@ -116,44 +134,46 @@
                 <TextBlock Text="Collections:" Foreground="#888" FontSize="10" Margin="0,4,0,0"/>
                 <StackPanel Name="CollectionCheckboxPanel" Spacing="1"/>
             </StackPanel>
+            </ScrollViewer>
         </Border>
 
         <!-- ── Collections Management Panel ── -->
-        <Border DockPanel.Dock="Bottom" Padding="6,4" Background="#16213e"
+        <Border DockPanel.Dock="Bottom" Padding="6,4" Background="#16213e" MaxHeight="115"
                 IsVisible="{Binding ActiveProfile, Converter={x:Static ObjectConverters.IsNotNull}}">
-            <StackPanel Spacing="4">
-                <TextBlock Text="📁 Collections" FontWeight="Bold" FontSize="11" Foreground="#e94560"/>
-
-                <!-- Existing collections -->
-                <ItemsControl ItemsSource="{Binding ActiveProfile.Collections}">
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                            <Border Background="#0a0a1a" CornerRadius="3" Padding="4,3" Margin="0,1">
-                                <Grid ColumnDefinitions="*,Auto">
-                                    <TextBlock Text="{Binding Name}" Foreground="#a5c8d6" FontSize="10"
-                                               VerticalAlignment="Center" Cursor="Hand"
-                                               ToolTip.Tip="Click to filter by this collection"/>
-                                    <TextBlock Grid.Column="1" Foreground="#555" FontSize="9" VerticalAlignment="Center"
-                                               Text="{Binding AssetIds.Count, StringFormat={}{0} items}"/>
-                                </Grid>
-                            </Border>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Top" Text="📁 Collections" FontWeight="Bold" FontSize="11" Foreground="#e94560" Margin="0,0,0,4"/>
                 <!-- Create new collection -->
-                <Grid ColumnDefinitions="*,Auto">
+                <Grid DockPanel.Dock="Bottom" ColumnDefinitions="*,Auto" Margin="0,4,0,0">
                     <TextBox Name="NewCollectionInput" PlaceholderText="New collection..." FontSize="10"
                              Background="#0a0a1a" Foreground="#a5c8d6" BorderBrush="#333"/>
                     <Button Grid.Column="1" Content="+" FontSize="10" Padding="6,2" Margin="2,0,0,0"
                             Background="#54a0ff" Foreground="#0a0a1a" FontWeight="Bold" CornerRadius="3"
                             Click="CreateCollection_Click" ToolTip.Tip="Create collection"/>
                 </Grid>
-            </StackPanel>
+
+                <!-- Existing collections -->
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <ItemsControl ItemsSource="{Binding ActiveProfile.Collections}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="models:AssetCollection">
+                                <Border Background="#0a0a1a" CornerRadius="3" Padding="4,3" Margin="0,1"
+                                        Cursor="Hand" PointerPressed="CollectionRow_PointerPressed"
+                                        ToolTip.Tip="Click to toggle filter by this collection">
+                                    <Grid ColumnDefinitions="*,Auto">
+                                        <TextBlock Text="{Binding Name}" Foreground="#a5c8d6" FontSize="10" VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Column="1" Foreground="#555" FontSize="9" VerticalAlignment="Center"
+                                                   Text="{Binding AssetIds.Count, StringFormat={}{0} items}"/>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+            </DockPanel>
         </Border>
 
         <!-- Loading indicator -->
-        <TextBlock DockPanel.Dock="Top" Text="⏳ Loading assets..."
+        <TextBlock DockPanel.Dock="Top" Text="{Binding AssetBrowser.LoadingStatusText}"
                    IsVisible="{Binding AssetBrowser.IsLoading}"
                    Foreground="#e94560" FontSize="11" FontWeight="Bold"
                    HorizontalAlignment="Center" Margin="0,8"/>

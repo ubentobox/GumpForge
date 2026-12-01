@@ -1,0 +1,412 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="using:GumpForge.App.Controls"
+        xmlns:models="using:GumpForge.Core.Models"
+        x:Class="GumpForge.App.Views.TemplateBuilderWindow"
+        Title="GumpForge — Template Builder Studio"
+        Width="1260" Height="820"
+        MinWidth="1020" MinHeight="640"
+        Background="#1a1a2e"
+        WindowStartupLocation="CenterOwner">
+
+    <Window.Styles>
+        <Style Selector="TextBlock">
+            <Setter Property="Foreground" Value="#e0e0e0"/>
+        </Style>
+        <Style Selector="TextBox">
+            <Setter Property="Background" Value="#0a0a1a"/>
+            <Setter Property="Foreground" Value="#e0e0e0"/>
+            <Setter Property="BorderBrush" Value="#2a2a50"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="Padding" Value="6,4"/>
+        </Style>
+        <Style Selector="ComboBox">
+            <Setter Property="Background" Value="#0a0a1a"/>
+            <Setter Property="Foreground" Value="#e0e0e0"/>
+            <Setter Property="BorderBrush" Value="#2a2a50"/>
+            <Setter Property="FontSize" Value="11"/>
+        </Style>
+        <Style Selector="Button.action-btn">
+            <Setter Property="Background" Value="#0f3460"/>
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="CornerRadius" Value="3"/>
+            <Setter Property="Padding" Value="8,5"/>
+            <Setter Property="FontSize" Value="11"/>
+        </Style>
+        <Style Selector="Button.pick-btn">
+            <Setter Property="Background" Value="#16213e"/>
+            <Setter Property="Foreground" Value="#a5c8d6"/>
+            <Setter Property="BorderBrush" Value="#2a2a50"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="3"/>
+            <Setter Property="Padding" Value="6,3"/>
+            <Setter Property="FontSize" Value="10"/>
+        </Style>
+        <Style Selector="TextBlock.section-hdr">
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Foreground" Value="#e94560"/>
+            <Setter Property="Margin" Value="0,8,0,4"/>
+        </Style>
+        <Style Selector="TextBlock.field-lbl">
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="Foreground" Value="#b0c4de"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+    </Window.Styles>
+
+    <DockPanel Margin="10">
+        <!-- Bottom Bar -->
+        <Border DockPanel.Dock="Bottom" Background="#16213e" CornerRadius="4" Padding="10,8" Margin="0,8,0,0"
+                BorderBrush="#2a2a50" BorderThickness="1">
+            <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto">
+                <TextBlock Name="StatusLabel" Text="Select or create a template to edit." VerticalAlignment="Center"
+                           Foreground="#8af" FontSize="11"/>
+                <Button Grid.Column="1" Content="💾 Save Template" Click="SaveTemplate_Click"
+                        Background="#2ed573" Foreground="#0a0a1a" FontWeight="Bold" Padding="12,6" CornerRadius="3" Margin="0,0,8,0"/>
+                <Button Grid.Column="2" Content="📄 New Gump from Template" Click="NewGumpFromTemplate_Click"
+                        Classes="action-btn" Margin="0,0,8,0"/>
+                <Button Grid.Column="3" Content="✨ Apply to Current Canvas..." Click="ApplyToCanvas_Click"
+                        Background="#e94560" Foreground="White" FontWeight="Bold" Padding="12,6" CornerRadius="3" Margin="0,0,8,0"/>
+                <Button Grid.Column="4" Content="Close" Click="Close_Click"
+                        Background="#1a1a2e" Foreground="#ccc" Padding="12,6" CornerRadius="3"/>
+            </Grid>
+        </Border>
+
+        <!-- 3-Column Main Layout -->
+        <Grid ColumnDefinitions="250,8,*,8,390">
+            <!-- LEFT: Template Library List -->
+            <Border Grid.Column="0" Background="#12122a" BorderBrush="#1a1a40" BorderThickness="1" CornerRadius="4" Padding="8">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Top" Spacing="6" Margin="0,0,0,6">
+                        <TextBlock Text="🎨 Templates Library" FontSize="14" FontWeight="Bold" Foreground="#e94560"/>
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock Name="TemplatesFolderLabel" Text="" FontSize="9" Foreground="#777"
+                                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                            <Button Grid.Column="1" Content="📁 Folder" Click="ChooseTemplatesFolder_Click"
+                                    Classes="pick-btn" ToolTip.Tip="Choose shared or Git templates folder"/>
+                        </Grid>
+                        <TextBox Name="TemplateSearchBox" PlaceholderText="Filter templates..." TextChanged="TemplateSearch_TextChanged"/>
+                        <WrapPanel ItemWidth="74" Orientation="Horizontal">
+                            <Button Content="+ New" Click="NewTemplate_Click" Classes="action-btn" Margin="0,0,4,4" HorizontalAlignment="Stretch"/>
+                            <Button Content="Clone" Click="DuplicateTemplate_Click" Classes="action-btn" Margin="0,0,4,4" HorizontalAlignment="Stretch"/>
+                            <Button Content="Delete" Click="DeleteTemplate_Click" Background="#5c1a1a" Foreground="#faa"
+                                    CornerRadius="3" Padding="6,5" FontSize="11" Margin="0,0,0,4" HorizontalAlignment="Stretch"/>
+                        </WrapPanel>
+                        <Button Content="🧪 Extract from Current Canvas" Click="ExtractFromCanvas_Click"
+                                Background="#2a1a40" Foreground="#e0d0ff" CornerRadius="3" Padding="8,5" FontSize="11"
+                                HorizontalAlignment="Stretch"/>
+                        <Grid ColumnDefinitions="*,6,*">
+                            <Button Grid.Column="0" Content="📥 Import" Click="ImportTemplate_Click" Classes="pick-btn" HorizontalAlignment="Stretch"/>
+                            <Button Grid.Column="2" Content="📤 Export" Click="ExportTemplate_Click" Classes="pick-btn" HorizontalAlignment="Stretch"/>
+                        </Grid>
+                    </StackPanel>
+
+                    <ListBox Name="TemplatesList" Background="#0a0a1a" BorderBrush="#1a1a40" BorderThickness="1"
+                             SelectionChanged="TemplatesList_SelectionChanged">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate x:DataType="models:GumpStyleTemplate">
+                                <StackPanel Margin="2,3" Spacing="1">
+                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="11" Foreground="#e0e0e0"/>
+                                    <TextBlock Text="{Binding Category}" FontSize="9" Foreground="#88aaff"/>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </DockPanel>
+            </Border>
+
+            <GridSplitter Grid.Column="1" Background="#1a1a2e" ResizeDirection="Columns"/>
+
+            <!-- CENTER: Template Editor -->
+            <Border Grid.Column="2" Background="#12122a" BorderBrush="#1a1a40" BorderThickness="1" CornerRadius="4" Padding="10">
+                <DockPanel>
+                    <!-- Template Metadata Header -->
+                    <Border DockPanel.Dock="Top" Background="#16213e" CornerRadius="4" Padding="8" Margin="0,0,0,8">
+                        <Grid RowDefinitions="Auto,6,Auto,6,Auto" ColumnDefinitions="90,*,12,90,*">
+                            <TextBlock Grid.Row="0" Grid.Column="0" Text="Name:" Classes="field-lbl"/>
+                            <TextBox Grid.Row="0" Grid.Column="1" Name="NameBox" TextChanged="FieldChanged"/>
+                            <TextBlock Grid.Row="0" Grid.Column="3" Text="Category:" Classes="field-lbl"/>
+                            <TextBox Grid.Row="0" Grid.Column="4" Name="CategoryBox" TextChanged="FieldChanged"/>
+
+                            <TextBlock Grid.Row="2" Grid.Column="0" Text="Inherits From:" Classes="field-lbl"/>
+                            <ComboBox Grid.Row="2" Grid.Column="1" Name="ParentTemplateCombo" HorizontalAlignment="Stretch"
+                                      SelectionChanged="ParentCombo_SelectionChanged"/>
+                            <TextBlock Grid.Row="2" Grid.Column="3" Text="Template ID:" Classes="field-lbl"/>
+                            <TextBox Grid.Row="2" Grid.Column="4" Name="TemplateIdBox" IsReadOnly="True" Foreground="#888"/>
+
+                            <TextBlock Grid.Row="4" Grid.Column="0" Text="Description:" Classes="field-lbl"/>
+                            <TextBox Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="4" Name="DescriptionBox" TextChanged="FieldChanged"/>
+                        </Grid>
+                    </Border>
+
+                    <!-- Tabbed Configuration -->
+                    <TabControl Background="Transparent">
+                        <!-- TAB 1: Style Slots -->
+                        <TabItem Header="🎨 Visual Style Slots">
+                            <ScrollViewer Padding="4">
+                                <StackPanel Spacing="6">
+                                    <TextBlock Text="Leave any field blank to inherit from parent theme (or leave untouched on target gumps)."
+                                               FontSize="10" Foreground="#888" TextWrapping="Wrap"/>
+
+                                    <TextBlock Text="Backgrounds, Borders &amp; Surfaces" Classes="section-hdr"/>
+                                    <Grid ColumnDefinitions="155,110,Auto,16,155,110,Auto" RowDefinitions="Auto,4,Auto,4,Auto">
+                                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Primary Background:" Classes="field-lbl"/>
+                                        <TextBox Grid.Row="0" Grid.Column="1" Name="PrimaryBgBox" TextChanged="FieldChanged"/>
+                                        <Button Grid.Row="0" Grid.Column="2" Content="Pick" Tag="PrimaryBgBox" Click="PickSingleAsset_Click" Classes="pick-btn" Margin="4,0,0,0"/>
+
+                                        <TextBlock Grid.Row="0" Grid.Column="4" Text="Secondary Background:" Classes="field-lbl"/>
+                                        <TextBox Grid.Row="0" Grid.Column="5" Name="SecondaryBgBox" TextChanged="FieldChanged"/>
+                                        <Button Grid.Row="0" Grid.Column="6" Content="Pick" Tag="SecondaryBgBox" Click="PickSingleAsset_Click" Classes="pick-btn" Margin="4,0,0,0"/>
+
+                                        <TextBlock Grid.Row="2" Grid.Column="0" Text="Inner Tiled Panel:" Classes="field-lbl"/>
+                                        <TextBox Grid.Row="2" Grid.Column="1" Name="InnerPanelBox" TextChanged="FieldChanged"/>
+                                        <Button Grid.Row="2" Grid.Column="2" Content="Pick" Tag="InnerPanelBox" Click="PickSingleAsset_Click" Classes="pick-btn" Margin="4,0,0,0"/>
+
+                                        <TextBlock Grid.Row="2" Grid.Column="4" Text="Border Tiled Art:" Classes="field-lbl"/>
+                                        <TextBox Grid.Row="2" Grid.Column="5" Name="BorderTiledBox" TextChanged="FieldChanged"/>
+                                        <Button Grid.Row="2" Grid.Column="6" Content="Pick" Tag="BorderTiledBox" Click="PickSingleAsset_Click" Classes="pick-btn" Margin="4,0,0,0"/>
+
+                                        <TextBlock Grid.Row="4" Grid.Column="0" Text="Divider Image:" Classes="field-lbl"/>
+                                        <TextBox Grid.Row="4" Grid.Column="1" Name="DividerImageBox" TextChanged="FieldChanged"/>
+                                        <Button Grid.Row="4" Grid.Column="2" Content="Pick" Tag="DividerImageBox" Click="PickSingleAsset_Click" Classes="pick-btn" Margin="4,0,0,0"/>
+
+                                        <TextBlock Grid.Row="4" Grid.Column="4" Text="Alpha Overlay Policy:" Classes="field-lbl"/>
+                                        <ComboBox Grid.Row="4" Grid.Column="5" Grid.ColumnSpan="2" Name="AlphaPolicyCombo" HorizontalAlignment="Stretch"
+                                                  SelectionChanged="ComboFieldChanged"/>
+                                    </Grid>
+
+                                    <TextBlock Text="Button Pairs by Role (Normal ID / Pressed ID)" Classes="section-hdr"/>
+                                    <Grid ColumnDefinitions="155,80,80,Auto" RowDefinitions="Auto,4,Auto,4,Auto,4,Auto,4,Auto,4,Auto">
+                                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Primary / Action:" Classes="field-lbl"/>
+                                        <TextBox Grid.Row="0" Grid.Column="1" Name="PrimaryBtnN" PlaceholderText="Normal" TextChanged="FieldChanged"/>
+                                        <TextBox Grid.Row="0" Grid.Column="2" Name="PrimaryBtnP" PlaceholderText="Pressed" Margin="4,0,0,0" TextChanged="FieldChanged"/>
+                                        <Button Grid.Row="0" Grid.Column="3" Content="Pick" Tag="PrimaryBtnN|PrimaryBtnP" Click="PickPairAsset_Click" Classes="pick-btn" Margin="4,0,0,0"/>
+
+                                        <TextBlock Grid.Row="2" Grid.Column="0" Text="Close / Cancel:" Classes="field-lbl"/>
+                                        <TextBox Grid.Row="2" Grid.Column="1" Name="CloseBtnN" PlaceholderText="Normal" TextChanged="FieldChanged"/>
+                                        <TextBox Grid.Row="2" Grid.Column="2" Name="CloseBtnP" PlaceholderText="Pressed" Margin="4,0,0,0" TextChanged="FieldChanged"/>
+                                        <Button Grid.Row="2" Grid.Column="3" Content="Pick" Tag="CloseBtnN|CloseBtnP" Click="PickPairAsset_Click" Classes="pick-btn" Margin="4,0,0,0"/>
+
+                                        <TextBlock Grid.Row="4" Grid.Column="0" Text="Previous Page:" Classes="field-lbl"/>
+                                        <TextBox Grid.Row="4" Grid.Column="1" Name="PrevBtnN" PlaceholderText="Normal" TextChanged="FieldChanged"/>
+                                        <TextBox Grid.Row="4" Grid.Column="2" Name="PrevBtnP" PlaceholderText="Pressed" Margin="4,0,0,0" TextChanged="FieldChanged"/>
+                                        <Button Grid.Row="4" Grid.Column="3" Content="Pick" Tag="PrevBtnN|PrevBtnP" Click="PickPairAsset_Click" Classes="pick-btn" Margin="4,0,0,0"/>
+
+                                        <TextBlock Grid.Row="6" Grid.Column="0" Text="Next Page:" Classes="field-lbl"/>
+                                        <TextBox Grid.Row="6" Grid.Column="1" Name="NextBtnN" PlaceholderText="Normal" TextChanged="FieldChanged"/>
+                                        <TextBox Grid.Row="6" Grid.Column="2" Name="NextBtnP" PlaceholderText="Pressed" Margin="4,0,0,0" TextChanged="FieldChanged"/>
+                                        <Button Grid.Row="6" Grid.Column="3" Content="Pick" Tag="NextBtnN|NextBtnP" Click="PickPairAsset_Click" Classes="pick-btn" Margin="4,0,0,0"/>
+
+                                        <TextBlock Grid.Row="8" Grid.Column="0" Text="Tab Button:" Classes="field-lbl"/>
+                                        <TextBox Grid.Row="8" Grid.Column="1" Name="TabBtnN" PlaceholderText="Normal" TextChanged="FieldChanged"/>
+                                        <TextBox Grid.Row="8" Grid.Column="2" Name="TabBtnP" PlaceholderText="Pressed" Margin="4,0,0,0" TextChanged="FieldChanged"/>
+                                        <Button Grid.Row="8" Grid.Column="3" Content="Pick" Tag="TabBtnN|TabBtnP" Click="PickPairAsset_Click" Classes="pick-btn" Margin="4,0,0,0"/>
+
+                                        <TextBlock Grid.Row="10" Grid.Column="0" Text="Small / Cast Pip:" Classes="field-lbl"/>
+                                        <TextBox Grid.Row="10" Grid.Column="1" Name="SmallBtnN" PlaceholderText="Normal" TextChanged="FieldChanged"/>
+                                        <TextBox Grid.Row="10" Grid.Column="2" Name="SmallBtnP" PlaceholderText="Pressed" Margin="4,0,0,0" TextChanged="FieldChanged"/>
+                                        <Button Grid.Row="10" Grid.Column="3" Content="Pick" Tag="SmallBtnN|SmallBtnP" Click="PickPairAsset_Click" Classes="pick-btn" Margin="4,0,0,0"/>
+                                    </Grid>
+
+                                    <TextBlock Text="Checkboxes &amp; Radios (Inactive / Active)" Classes="section-hdr"/>
+                                    <Grid ColumnDefinitions="155,80,80,Auto" RowDefinitions="Auto,4,Auto">
+                                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Checkbox:" Classes="field-lbl"/>
+                                        <TextBox Grid.Row="0" Grid.Column="1" Name="CheckOffBox" PlaceholderText="Inactive" TextChanged="FieldChanged"/>
+                                        <TextBox Grid.Row="0" Grid.Column="2" Name="CheckOnBox" PlaceholderText="Active" Margin="4,0,0,0" TextChanged="FieldChanged"/>
+                                        <Button Grid.Row="0" Grid.Column="3" Content="Pick" Tag="CheckOffBox|CheckOnBox" Click="PickPairAsset_Click" Classes="pick-btn" Margin="4,0,0,0"/>
+
+                                        <TextBlock Grid.Row="2" Grid.Column="0" Text="Radio Button:" Classes="field-lbl"/>
+                                        <TextBox Grid.Row="2" Grid.Column="1" Name="RadioOffBox" PlaceholderText="Inactive" TextChanged="FieldChanged"/>
+                                        <TextBox Grid.Row="2" Grid.Column="2" Name="RadioOnBox" PlaceholderText="Active" Margin="4,0,0,0" TextChanged="FieldChanged"/>
+                                        <Button Grid.Row="2" Grid.Column="3" Content="Pick" Tag="RadioOffBox|RadioOnBox" Click="PickPairAsset_Click" Classes="pick-btn" Margin="4,0,0,0"/>
+                                    </Grid>
+
+                                    <TextBlock Text="Typography, Hues &amp; HTML" Classes="section-hdr"/>
+                                    <Grid ColumnDefinitions="130,90,14,130,90" RowDefinitions="Auto,4,Auto,4,Auto">
+                                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Title Label Hue:" Classes="field-lbl"/>
+                                        <TextBox Grid.Row="0" Grid.Column="1" Name="TitleHueBox" PlaceholderText="e.g. 0x480" TextChanged="FieldChanged"/>
+                                        <TextBlock Grid.Row="0" Grid.Column="3" Text="Body Label Hue:" Classes="field-lbl"/>
+                                        <TextBox Grid.Row="0" Grid.Column="4" Name="BodyHueBox" PlaceholderText="e.g. 1152" TextChanged="FieldChanged"/>
+
+                                        <TextBlock Grid.Row="2" Grid.Column="0" Text="Accent Hue:" Classes="field-lbl"/>
+                                        <TextBox Grid.Row="2" Grid.Column="1" Name="AccentHueBox" TextChanged="FieldChanged"/>
+                                        <TextBlock Grid.Row="2" Grid.Column="3" Text="TextEntry Hue:" Classes="field-lbl"/>
+                                        <TextBox Grid.Row="2" Grid.Column="4" Name="TextEntryHueBox" TextChanged="FieldChanged"/>
+
+                                        <TextBlock Grid.Row="4" Grid.Column="0" Text="HTML Color Hex:" Classes="field-lbl"/>
+                                        <TextBox Grid.Row="4" Grid.Column="1" Name="HtmlColorBox" PlaceholderText="#E6D8B8" TextChanged="FieldChanged"/>
+                                        <TextBlock Grid.Row="4" Grid.Column="3" Text="HTML Background:" Classes="field-lbl"/>
+                                        <ComboBox Grid.Row="4" Grid.Column="4" Name="HtmlBgCombo" SelectionChanged="ComboFieldChanged"/>
+                                    </Grid>
+
+                                    <TextBlock Text="Gump Behavior Flag Overrides (Optional)" Classes="section-hdr"/>
+                                    <WrapPanel Orientation="Horizontal">
+                                        <StackPanel Orientation="Horizontal" Spacing="4" Margin="0,0,12,4">
+                                            <TextBlock Text="Closable:" Classes="field-lbl"/>
+                                            <ComboBox Name="ClosableCombo" Width="90" SelectionChanged="ComboFieldChanged"/>
+                                        </StackPanel>
+                                        <StackPanel Orientation="Horizontal" Spacing="4" Margin="0,0,12,4">
+                                            <TextBlock Text="Draggable:" Classes="field-lbl"/>
+                                            <ComboBox Name="DraggableCombo" Width="90" SelectionChanged="ComboFieldChanged"/>
+                                        </StackPanel>
+                                        <StackPanel Orientation="Horizontal" Spacing="4" Margin="0,0,12,4">
+                                            <TextBlock Text="Disposable:" Classes="field-lbl"/>
+                                            <ComboBox Name="DisposableCombo" Width="90" SelectionChanged="ComboFieldChanged"/>
+                                        </StackPanel>
+                                        <StackPanel Orientation="Horizontal" Spacing="4" Margin="0,0,12,4">
+                                            <TextBlock Text="Resizable:" Classes="field-lbl"/>
+                                            <ComboBox Name="ResizableCombo" Width="90" SelectionChanged="ComboFieldChanged"/>
+                                        </StackPanel>
+                                    </WrapPanel>
+                                </StackPanel>
+                            </ScrollViewer>
+                        </TabItem>
+
+                        <!-- TAB 2: Exact ID Remaps -->
+                        <TabItem Header="🔁 Exact ID Remaps">
+                            <DockPanel Margin="4">
+                                <StackPanel DockPanel.Dock="Top" Spacing="6" Margin="0,0,0,6">
+                                    <TextBlock Text="Explicit ID remap overrides run BEFORE semantic heuristics (e.g., swap spellbook cover 0x8AC → 0x2436)."
+                                               FontSize="10" Foreground="#888" TextWrapping="Wrap"/>
+                                    <Grid ColumnDefinitions="85,75,75,75,75,*,Auto" RowDefinitions="Auto">
+                                        <ComboBox Grid.Column="0" Name="RemapKindCombo" HorizontalAlignment="Stretch"/>
+                                        <TextBox Grid.Column="1" Name="RemapSrcBox" PlaceholderText="From ID" Margin="4,0,0,0"/>
+                                        <TextBox Grid.Column="2" Name="RemapSrc2Box" PlaceholderText="From 2nd" Margin="4,0,0,0"/>
+                                        <TextBox Grid.Column="3" Name="RemapDstBox" PlaceholderText="To ID" Margin="4,0,0,0"/>
+                                        <TextBox Grid.Column="4" Name="RemapDst2Box" PlaceholderText="To 2nd" Margin="4,0,0,0"/>
+                                        <TextBox Grid.Column="5" Name="RemapNameBox" PlaceholderText="Rule label..." Margin="4,0"/>
+                                        <Button Grid.Column="6" Content="+ Add Rule" Click="AddRemapRule_Click" Classes="action-btn"/>
+                                    </Grid>
+                                </StackPanel>
+                                <Button DockPanel.Dock="Bottom" Content="Remove Selected Rule" Click="RemoveRemapRule_Click"
+                                        Background="#5c1a1a" Foreground="#faa" CornerRadius="3" Padding="8,4" FontSize="11"
+                                        HorizontalAlignment="Left" Margin="0,6,0,0"/>
+                                <ListBox Name="RemapsList" Background="#0a0a1a" BorderBrush="#1a1a40" BorderThickness="1"/>
+                            </DockPanel>
+                        </TabItem>
+
+                        <!-- TAB 3: Added Structural Components -->
+                        <TabItem Header="🧩 Added Components">
+                            <Grid ColumnDefinitions="190,8,*" Margin="4">
+                                <DockPanel Grid.Column="0">
+                                    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="4" Margin="0,0,0,6">
+                                        <Button Content="+ Add" Click="AddComponent_Click" Classes="action-btn"/>
+                                        <Button Content="Remove" Click="RemoveComponent_Click" Background="#5c1a1a" Foreground="#faa" CornerRadius="3" Padding="8,5" FontSize="11"/>
+                                    </StackPanel>
+                                    <ListBox Name="ComponentsList" Background="#0a0a1a" BorderBrush="#1a1a40" BorderThickness="1"
+                                             SelectionChanged="ComponentsList_SelectionChanged"/>
+                                </DockPanel>
+
+                                <ScrollViewer Grid.Column="2" Padding="4">
+                                    <StackPanel Name="ComponentEditorPanel" Spacing="6" IsEnabled="False">
+                                        <Grid ColumnDefinitions="100,*,8,90,*" RowDefinitions="Auto,4,Auto,4,Auto,4,Auto,4,Auto,4,Auto">
+                                            <TextBlock Grid.Row="0" Grid.Column="0" Text="Name:" Classes="field-lbl"/>
+                                            <TextBox Grid.Row="0" Grid.Column="1" Name="CompNameBox" TextChanged="CompFieldChanged"/>
+                                            <TextBlock Grid.Row="0" Grid.Column="3" Text="Category:" Classes="field-lbl"/>
+                                            <TextBox Grid.Row="0" Grid.Column="4" Name="CompCatBox" TextChanged="CompFieldChanged"/>
+
+                                            <TextBlock Grid.Row="2" Grid.Column="0" Text="Element Kind:" Classes="field-lbl"/>
+                                            <ComboBox Grid.Row="2" Grid.Column="1" Name="CompKindCombo" HorizontalAlignment="Stretch" SelectionChanged="CompComboChanged"/>
+                                            <TextBlock Grid.Row="2" Grid.Column="3" Text="Anchor:" Classes="field-lbl"/>
+                                            <ComboBox Grid.Row="2" Grid.Column="4" Name="CompAnchorCombo" HorizontalAlignment="Stretch" SelectionChanged="CompComboChanged"/>
+
+                                            <TextBlock Grid.Row="4" Grid.Column="0" Text="Page Scope:" Classes="field-lbl"/>
+                                            <ComboBox Grid.Row="4" Grid.Column="1" Name="CompPageScopeCombo" HorizontalAlignment="Stretch" SelectionChanged="CompComboChanged"/>
+                                            <TextBlock Grid.Row="4" Grid.Column="3" Text="Specific Page:" Classes="field-lbl"/>
+                                            <TextBox Grid.Row="4" Grid.Column="4" Name="CompSpecPageBox" TextChanged="CompFieldChanged"/>
+
+                                            <TextBlock Grid.Row="6" Grid.Column="0" Text="Offset X / Y:" Classes="field-lbl"/>
+                                            <Grid Grid.Row="6" Grid.Column="1" ColumnDefinitions="*,4,*">
+                                                <TextBox Grid.Column="0" Name="CompOffXBox" TextChanged="CompFieldChanged"/>
+                                                <TextBox Grid.Column="2" Name="CompOffYBox" TextChanged="CompFieldChanged"/>
+                                            </Grid>
+                                            <TextBlock Grid.Row="6" Grid.Column="3" Text="W / H (0=auto):" Classes="field-lbl"/>
+                                            <Grid Grid.Row="6" Grid.Column="4" ColumnDefinitions="*,4,*">
+                                                <TextBox Grid.Column="0" Name="CompWBox" TextChanged="CompFieldChanged"/>
+                                                <TextBox Grid.Column="2" Name="CompHBox" TextChanged="CompFieldChanged"/>
+                                            </Grid>
+
+                                            <TextBlock Grid.Row="8" Grid.Column="0" Text="Art / Normal ID:" Classes="field-lbl"/>
+                                            <Grid Grid.Row="8" Grid.Column="1" ColumnDefinitions="*,Auto">
+                                                <TextBox Grid.Column="0" Name="CompArtIdBox" TextChanged="CompFieldChanged"/>
+                                                <Button Grid.Column="1" Content="Pick" Click="PickComponentArt_Click" Classes="pick-btn" Margin="4,0,0,0"/>
+                                            </Grid>
+                                            <TextBlock Grid.Row="8" Grid.Column="3" Text="Pressed ID:" Classes="field-lbl"/>
+                                            <TextBox Grid.Row="8" Grid.Column="4" Name="CompPressedIdBox" TextChanged="CompFieldChanged"/>
+
+                                            <TextBlock Grid.Row="10" Grid.Column="0" Text="Button ID / Type:" Classes="field-lbl"/>
+                                            <Grid Grid.Row="10" Grid.Column="1" ColumnDefinitions="65,4,*">
+                                                <TextBox Grid.Column="0" Name="CompBtnIdBox" TextChanged="CompFieldChanged"/>
+                                                <ComboBox Grid.Column="2" Name="CompBtnTypeCombo" HorizontalAlignment="Stretch" SelectionChanged="CompComboChanged"/>
+                                            </Grid>
+                                            <TextBlock Grid.Row="10" Grid.Column="3" Text="Hue / Param:" Classes="field-lbl"/>
+                                            <Grid Grid.Row="10" Grid.Column="4" ColumnDefinitions="*,4,*">
+                                                <TextBox Grid.Column="0" Name="CompHueBox" PlaceholderText="Hue" TextChanged="CompFieldChanged"/>
+                                                <TextBox Grid.Column="2" Name="CompParamBox" PlaceholderText="Param" TextChanged="CompFieldChanged"/>
+                                            </Grid>
+                                        </Grid>
+
+                                        <Grid ColumnDefinitions="100,*">
+                                            <TextBlock Grid.Column="0" Text="Text / HTML:" Classes="field-lbl"/>
+                                            <TextBox Grid.Column="1" Name="CompTextBox" PlaceholderText="Supports {ClassName} and {Title}" TextChanged="CompFieldChanged"/>
+                                        </Grid>
+
+                                        <CheckBox Name="CompBehindCheck" Content="Insert behind existing elements (useful for outer frames/headers)"
+                                                  FontSize="11" Foreground="#ccc" IsCheckedChanged="CompCheckChanged"/>
+
+                                        <TextBlock Text="Optional C# OnResponse Case Snippet (for Reply buttons):" Classes="field-lbl" Margin="0,4,0,0"/>
+                                        <TextBox Name="CompSnippetBox" AcceptsReturn="True" Height="74"
+                                                 FontFamily="Cascadia Code,Consolas,monospace"
+                                                 PlaceholderText="// e.g. from.SendMessage(&quot;Clicked!&quot;);"
+                                                 TextChanged="CompFieldChanged"/>
+                                    </StackPanel>
+                                </ScrollViewer>
+                            </Grid>
+                        </TabItem>
+
+                        <!-- TAB 4: Layout & Patching Options -->
+                        <TabItem Header="⚙ Layout &amp; Patching">
+                            <StackPanel Spacing="8" Margin="6">
+                                <TextBlock Text="Art Swap Alignment &amp; Frame Expansion" Classes="section-hdr"/>
+                                <Grid ColumnDefinitions="190,200" RowDefinitions="Auto,6,Auto,6,Auto">
+                                    <TextBlock Grid.Row="0" Grid.Column="0" Text="Fixed-Size Swap Alignment:" Classes="field-lbl"/>
+                                    <ComboBox Grid.Row="0" Grid.Column="1" Name="SwapAlignCombo" HorizontalAlignment="Stretch" SelectionChanged="ComboFieldChanged"/>
+
+                                    <TextBlock Grid.Row="2" Grid.Column="0" Text="Expand Frame (L / T / R / B):" Classes="field-lbl"/>
+                                    <Grid Grid.Row="2" Grid.Column="1" ColumnDefinitions="*,4,*,4,*,4,*">
+                                        <TextBox Grid.Column="0" Name="ExpLeftBox" PlaceholderText="L" TextChanged="FieldChanged"/>
+                                        <TextBox Grid.Column="2" Name="ExpTopBox" PlaceholderText="T" TextChanged="FieldChanged"/>
+                                        <TextBox Grid.Column="4" Name="ExpRightBox" PlaceholderText="R" TextChanged="FieldChanged"/>
+                                        <TextBox Grid.Column="6" Name="ExpBottomBox" PlaceholderText="B" TextChanged="FieldChanged"/>
+                                    </Grid>
+                                </Grid>
+
+                                <CheckBox Name="ShiftContentCheck" Content="Shift existing interior elements when expanding Top or Left padding"
+                                          FontSize="11" Foreground="#ccc" IsCheckedChanged="CheckFieldChanged"/>
+                                <CheckBox Name="EmitMarkersCheck" Content="Emit // [GumpForge:Template=...] C# comments for clean re-application &amp; script filtering"
+                                          FontSize="11" Foreground="#ccc" IsCheckedChanged="CheckFieldChanged"/>
+                            </StackPanel>
+                        </TabItem>
+                    </TabControl>
+                </DockPanel>
+            </Border>
+
+            <GridSplitter Grid.Column="3" Background="#1a1a2e" ResizeDirection="Columns"/>
+
+            <!-- RIGHT: Live Sample Preview -->
+            <Border Grid.Column="4" Background="#12122a" BorderBrush="#1a1a40" BorderThickness="1" CornerRadius="4" Padding="8">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Top" Spacing="2" Margin="0,0,0,6">
+                        <TextBlock Text="👁 Live Template Preview" FontSize="13" FontWeight="Bold" Foreground="#e94560"/>
+                        <TextBlock Name="PreviewMetaLabel" Text="Shows resolved inheritance + style slots + added components"
+                                   FontSize="10" Foreground="#888" TextWrapping="Wrap"/>
+                    </StackPanel>
+                    <Border Background="#0a0a1a" BorderBrush="#1a1a40" BorderThickness="1" CornerRadius="3" ClipToBounds="True">
+                        <controls:GumpCanvasControl Name="LivePreviewCanvas"/>
+                    </Border>
+                </DockPanel>
+            </Border>
+        </Grid>
+    </DockPanel>
+</Window>

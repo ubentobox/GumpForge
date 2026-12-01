@@ -37,8 +37,8 @@ public class ArtReader : IDisposable
 
     public ArtReader(string indexPath, string dataPath)
     {
-        _indexStream = File.OpenRead(indexPath);
-        _dataStream = File.OpenRead(dataPath);
+        _indexStream = new FileStream(indexPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        _dataStream = new FileStream(dataPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
         _indexReader = new BinaryReader(_indexStream);
         _dataReader = new BinaryReader(_dataStream);
         _entryCount = (int)(_indexStream.Length / 12);

@@ -23,7 +23,7 @@
         <ScrollViewer>
             <ItemsControl ItemsSource="{Binding Document.Pages}">
                 <ItemsControl.ItemTemplate>
-                    <DataTemplate>
+                    <DataTemplate x:DataType="models:GumpPage">
                         <StackPanel>
                             <!-- Page header -->
                             <Border Background="#16213e" CornerRadius="3" Margin="4,2,4,0" Padding="8,5">
@@ -49,7 +49,7 @@
                                     </Style>
                                 </ListBox.Styles>
                                 <ListBox.ItemTemplate>
-                                    <DataTemplate>
+                                    <DataTemplate x:DataType="models:GumpElement">
                                         <StackPanel>
                                             <Border Background="#0f2040" CornerRadius="2" Margin="0,1" Padding="4,2">
                                                 <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto">

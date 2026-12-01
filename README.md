@@ -13,6 +13,13 @@ GumpForge is a desktop application for designing, inspecting, and reverse-engine
 - **TazUO / ClassicUO Hue Pipeline** — Accurate `RGBA8888` hue translation from `hues.mul` using 5-bit red channel luminance lookup (`r >> 3`), pure-black pixel preservation, and partial-hue (`0x8000`) grayscale filtering.
 - **Design Tools** — Drag-and-drop asset placement, resize handles, snap-to-grid, smart alignment guides, multi-select, grouping, distribution, z-order controls, ruler guide lines, and multi-page navigation (`Page 0` background + active page).
 
+### 🧩 Template Builder, Approval Preview & Roslyn Script Patching
+- **Unified Style + Layout Template Studio** — Create reusable, Git-friendly `.gftemplate` JSON presets stored in a profile-configured directory (supporting base-theme inheritance, exact GumpID remaps, semantic component slots for backgrounds/borders/buttons/checks/radios/hues/HTML/flags, and anchored structural additions with optional C# `OnResponse` snippets).
+- **Canvas Extraction & Quick Creation** — Bootstrap templates directly from any gump on the canvas (`Templates → Extract Template from Current Gump`), save selected canvas elements as anchored template components, or start brand-new gumps from custom templates.
+- **Interactive Approval Preview & Partial Opt-Out** — Side-by-side synced **Before / After** live visual preview with color-coded diff outlines (modified / added / opted-out), overlap warnings, two-level opt-out checklist (Category → Individual Element), direct click-to-opt-out on the After canvas, and a live **C# Patch Diff** tab.
+- **Safe Roslyn `.cs` In-Place Patcher & Companion Gump Scaffolding** — Patches literal arguments, simple `const` declarations, loops (with partial loop opt-out guardrails), flags, injected components, and `OnResponse` `case` snippets while preserving dynamic expressions and writing `.bak` backups. For client-rendered items like stock `Spellbook.cs`, offers one-click companion server `Gump` scaffolding (`SpellbookGump.cs`) plus an `OnDoubleClick()` wiring snippet.
+- **Batch Apply Queue** — Apply templates across multiple server `.cs` scripts (including filtering by previously applied templates), review/opt out per file or bulk-approve clean matches, and deploy all with `.bak` backups.
+
 ### 🌐 Live Game Server Link (`GumpForgeLink.cs`)
 - **Universal C# 4.0 Server Script** — Drop [`GumpForgeLink.cs`](GumpForgeLink.cs) into your server's `Scripts/Custom` folder. Written in strict C# 4.0 syntax so it compiles out-of-the-box on Ultima-Adventures, RunUO 2.x, ServUO, and ModernUO.
 - **Secure Staff Authentication** — Connects over TCP port `2595` using staff account credentials (`AccessLevel.Counselor` and above) with thread-safe `Timer.DelayCall` execution on the main server loop.
@@ -61,7 +68,7 @@ Generates complete C# / script gump code for **5 targets**:
 ## Getting Started
 
 ### Prerequisites
-- [.NET 9 SDK](https://dotnet.microsoft.com/download/dotnet/9.0) or later
+- [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) or later
 
 ### Build, Test & Run
 ```bash
@@ -100,12 +107,12 @@ GumpForge.sln
 ```
 
 ## Tech Stack
-- **UI Framework:** [Avalonia UI](https://avaloniaui.net/) 11.x + `Dock.Avalonia`
+- **UI Framework:** [Avalonia UI](https://avaloniaui.net/) 12.2.1 + `Dock.Avalonia` 12.2.0
 - **MVVM:** CommunityToolkit.Mvvm 8.4.2
-- **Rendering:** SkiaSharp 3.119.2
-- **Code Editing:** AvaloniaEdit + TextMateSharp (DarkPlus theme)
-- **Image Processing:** SixLabors.ImageSharp 3.1.11
-- **Code Analysis:** Microsoft.CodeAnalysis.CSharp (Roslyn) 5.3.0
+- **Rendering & Image Decoding:** SkiaSharp 3.119.4
+- **Code Editing:** AvaloniaEdit 12.0.0 + TextMateSharp (DarkPlus theme)
+- **Code Analysis:** Microsoft.CodeAnalysis.CSharp (Roslyn) 5.12.0
+- **Testing:** xUnit.net v3 (Microsoft Testing Platform v2)
 
 ## License
 

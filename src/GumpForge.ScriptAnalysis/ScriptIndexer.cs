@@ -48,6 +48,20 @@ public class ScriptIndexer
                         bool hasClassDecl = markers.Any(m => m.Contains(':'));
                         int addCallCount = markers.Count(m => m.StartsWith("Add"));
 
+                        var appliedTemplates = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                        foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(
+                            content, @"\[GumpForge:(?:AppliedTemplate|Template)=([^,\]]+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+                        {
+                            appliedTemplates.Add(m.Groups[1].Value.Trim());
+                        }
+
+                        var declaredClasses = new List<string>();
+                        foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(
+                            content, @"\bclass\s+([A-Za-z_][A-Za-z0-9_]*)\b"))
+                        {
+                            declaredClasses.Add(m.Groups[1].Value);
+                        }
+
                         results.Add(new IndexedScript
                         {
                             FilePath = file,
@@ -57,6 +71,8 @@ public class ScriptIndexer
                             GumpCallCount = addCallCount,
                             FileSize = new FileInfo(file).Length,
                             MatchedMarkers = markers,
+                            AppliedTemplateIds = [.. appliedTemplates],
+                            DeclaredClassNames = declaredClasses,
                             Content = content
                         });
                     }
@@ -95,8 +111,17 @@ public class IndexedScript
     public int GumpCallCount { get; set; }
     public long FileSize { get; set; }
     public List<string> MatchedMarkers { get; set; } = [];
+    public List<string> AppliedTemplateIds { get; set; } = [];
+    public List<string> DeclaredClassNames { get; set; } = [];
 
-    public string DisplayName => HasGumpClass
-        ? $"📄 {FileName} (class)"
-        : $"📎 {FileName} ({GumpCallCount} calls)";
+    public string DisplayName
+    {
+        get
+        {
+            string tplBadge = AppliedTemplateIds.Count > 0 ? $" 🎨[{string.Join(",", AppliedTemplateIds)}]" : string.Empty;
+            return HasGumpClass
+                ? $"📄 {FileName} (class){tplBadge}"
+                : $"📎 {FileName} ({GumpCallCount} calls){tplBadge}";
+        }
+    }
 }

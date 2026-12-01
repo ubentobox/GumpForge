@@ -22,11 +22,42 @@ public abstract partial class GumpElement : ObservableObject
     /// <summary>Unique identifier within the document for serialization and reference.</summary>
     public Guid Id { get; init; } = Guid.NewGuid();
 
+    /// <summary>Optional Roslyn AST call-site provenance for elements parsed from a C# script.</summary>
+    public ElementSourceProvenance? SourceInfo { get; set; }
+
+    /// <summary>Optional template provenance for elements styled or injected by a template.</summary>
+    public ElementTemplateProvenance? TemplateInfo { get; set; }
+
     /// <summary>The gump element type name used for display and code generation.</summary>
     public abstract string ElementType { get; }
 
     /// <summary>Creates a deep clone of this element with a new Id.</summary>
     public abstract GumpElement Clone();
+
+    /// <summary>Creates a deep clone preserving the original Id and metadata (used for preview/diff).</summary>
+    public virtual GumpElement ClonePreservingIdentity()
+    {
+        var clone = Clone();
+        var backingField = typeof(GumpElement).GetField("<Id>k__BackingField",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        backingField?.SetValue(clone, Id);
+        clone.IsLocked = IsLocked;
+        clone.IsVisible = IsVisible;
+        clone.ColorTag = ColorTag;
+        clone.SourceInfo = SourceInfo?.Clone();
+        clone.TemplateInfo = TemplateInfo?.Clone();
+        return clone;
+    }
+
+    protected T WithMetadata<T>(T clone) where T : GumpElement
+    {
+        clone.IsLocked = IsLocked;
+        clone.IsVisible = IsVisible;
+        clone.ColorTag = ColorTag;
+        clone.SourceInfo = SourceInfo?.Clone();
+        clone.TemplateInfo = TemplateInfo?.Clone();
+        return clone;
+    }
 }
 
 /// <summary>9-slice resizable background. Maps to AddBackground / resizepic.</summary>
@@ -255,6 +286,25 @@ public partial class GumpGroup : GumpElement
         };
         foreach (var child in Children)
             clone.Children.Add(child.Clone());
+        return clone;
+    }
+
+    public override GumpElement ClonePreservingIdentity()
+    {
+        var clone = new GumpGroup
+        {
+            Name = Name, X = X, Y = Y, Width = Width, Height = Height, Page = Page
+        };
+        var backingField = typeof(GumpElement).GetField("<Id>k__BackingField",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        backingField?.SetValue(clone, Id);
+        clone.IsLocked = IsLocked;
+        clone.IsVisible = IsVisible;
+        clone.ColorTag = ColorTag;
+        clone.SourceInfo = SourceInfo?.Clone();
+        clone.TemplateInfo = TemplateInfo?.Clone();
+        foreach (var child in Children)
+            clone.Children.Add(child.ClonePreservingIdentity());
         return clone;
     }
 }

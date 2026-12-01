@@ -5,6 +5,8 @@ using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
+using Avalonia.VisualTree;
+using Dock.Model.Core;
 using GumpForge.App.ViewModels;
 using GumpForge.App.Controls;
 using GumpForge.Core.Models;
@@ -24,23 +26,169 @@ public partial class MainWindow : Window
     // TextMate installation for syntax highlighting
     private TextMate.Installation? _textMateInstallation;
     private bool _isUpdatingEditor;
+    private TextEditor? _initializedEditor;
+    private bool _vmCodeSubscribed;
+    private bool _vmEventsSubscribed;
+
+    // Live docked view instances (Dock.Avalonia instantiates Tool/Document Content dynamically)
+    private AssetBrowserView? _assetBrowserView;
+    private CanvasView? _canvasView;
+    private CodePanelView? _codePanelView;
+    private LayersView? _layersView;
+    private PropertiesView? _propertiesView;
 
     public MainWindow()
     {
         InitializeComponent();
         KeyDown += OnWindowKeyDown;
+        DataContextChanged += OnMainWindowDataContextChanged;
 
-        // Set up AvaloniaEdit with C# syntax highlighting
+        // Set up menus and any already-attached docked views
         Loaded += (_, _) =>
         {
-            InitializeCodeEditor();
             WireTagsMenuHandlers();
+            InitializeCodeEditor();
+            PushDataContextToDockedViews();
+            Avalonia.Threading.Dispatcher.UIThread.Post(
+                PushDataContextToDockedViews,
+                Avalonia.Threading.DispatcherPriority.Loaded);
         };
     }
 
-    private AssetBrowserView? AssetBrowser => AssetBrowserViewControl;
-    private CodePanelView? CodePanel => CodePanelViewControl;
-    private LayersView? Layers => LayersViewControl;
+    private AssetBrowserView? AssetBrowser => _assetBrowserView ?? AssetBrowserViewControl;
+    private CanvasView? CanvasView => _canvasView ?? CanvasViewControl;
+    private CodePanelView? CodePanel => _codePanelView ?? CodePanelViewControl;
+    private LayersView? Layers => _layersView ?? LayersViewControl;
+    private PropertiesView? PropertiesPanel => _propertiesView ?? PropertiesViewControl;
+
+    private void OnMainWindowDataContextChanged(object? sender, EventArgs e)
+    {
+        PushDataContextToDockedViews();
+        SubscribeViewModelEvents();
+        InitializeCodeEditor();
+    }
+
+    private void PushDataContextToDockedViews()
+    {
+        if (DataContext is not MainWindowViewModel vm) return;
+
+        // Propagate ViewModel into Dock layout models and any live visual descendants
+        var dock = this.FindControl<Dock.Avalonia.Controls.DockControl>("MainDockControl");
+        if (dock is not null)
+        {
+            dock.DefaultContext = vm;
+            if (dock.Layout is not null)
+                PropagateDockContext(dock.Layout, vm);
+
+            foreach (var desc in dock.GetVisualDescendants())
+            {
+                switch (desc)
+                {
+                    case AssetBrowserView abv when !ReferenceEquals(_assetBrowserView, abv):
+                        RegisterAssetBrowserView(abv);
+                        break;
+                    case CanvasView cv when !ReferenceEquals(_canvasView, cv):
+                        RegisterCanvasView(cv);
+                        break;
+                    case CodePanelView cpv when !ReferenceEquals(_codePanelView, cpv):
+                        RegisterCodePanelView(cpv);
+                        break;
+                    case LayersView lv when !ReferenceEquals(_layersView, lv):
+                        RegisterLayersView(lv);
+                        break;
+                    case PropertiesView pv when !ReferenceEquals(_propertiesView, pv):
+                        RegisterPropertiesView(pv);
+                        break;
+                }
+            }
+        }
+
+        if (_assetBrowserView is not null && !ReferenceEquals(_assetBrowserView.DataContext, vm))
+            _assetBrowserView.DataContext = vm;
+        if (_canvasView is not null)
+        {
+            if (!ReferenceEquals(_canvasView.DataContext, vm))
+                _canvasView.DataContext = vm;
+            if (_canvasView.FindControl<GumpCanvasControl>("GumpCanvas") is { } canvasCtrl)
+            {
+                if (!ReferenceEquals(canvasCtrl.DataContext, vm.Canvas))
+                    canvasCtrl.DataContext = vm.Canvas;
+                canvasCtrl.InvalidateVisual();
+            }
+        }
+        if (_codePanelView is not null && !ReferenceEquals(_codePanelView.DataContext, vm))
+            _codePanelView.DataContext = vm;
+        if (_layersView is not null && !ReferenceEquals(_layersView.DataContext, vm))
+            _layersView.DataContext = vm;
+        if (_propertiesView is not null && !ReferenceEquals(_propertiesView.DataContext, vm))
+            _propertiesView.DataContext = vm;
+    }
+
+    private static void PropagateDockContext(IDockable dockable, MainWindowViewModel vm)
+    {
+        dockable.Context = vm;
+        if (dockable is IDock dock && dock.VisibleDockables is not null)
+        {
+            foreach (var child in dock.VisibleDockables)
+                PropagateDockContext(child, vm);
+        }
+    }
+
+    internal void RegisterAssetBrowserView(AssetBrowserView view)
+    {
+        _assetBrowserView = view;
+        if (DataContext is MainWindowViewModel vm && !ReferenceEquals(view.DataContext, vm))
+            view.DataContext = vm;
+
+        if (view.FindControl<TextBox>("TagSearchBox") is { } searchBox)
+        {
+            searchBox.KeyDown -= TagSearchBox_KeyDown;
+            searchBox.KeyDown += TagSearchBox_KeyDown;
+        }
+        RebuildFilterTagBadges();
+    }
+
+    internal void RegisterCanvasView(CanvasView view)
+    {
+        _canvasView = view;
+        if (DataContext is MainWindowViewModel vm)
+        {
+            if (!ReferenceEquals(view.DataContext, vm))
+                view.DataContext = vm;
+            if (view.FindControl<GumpCanvasControl>("GumpCanvas") is { } canvasCtrl)
+            {
+                if (!ReferenceEquals(canvasCtrl.DataContext, vm.Canvas))
+                    canvasCtrl.DataContext = vm.Canvas;
+                canvasCtrl.InvalidateVisual();
+            }
+        }
+    }
+
+    internal void RegisterCodePanelView(CodePanelView view)
+    {
+        _codePanelView = view;
+        if (DataContext is MainWindowViewModel vm)
+            view.DataContext = vm;
+
+        InitializeCodeEditor();
+        RefreshScriptTemplateFilterOptions();
+        if (DataContext is MainWindowViewModel mainVm && mainVm.IndexedScripts.Count > 0)
+            SyncIndexedScriptsFromViewModel();
+    }
+
+    internal void RegisterLayersView(LayersView view)
+    {
+        _layersView = view;
+        if (DataContext is MainWindowViewModel vm)
+            view.DataContext = vm;
+    }
+
+    internal void RegisterPropertiesView(PropertiesView view)
+    {
+        _propertiesView = view;
+        if (DataContext is MainWindowViewModel vm)
+            view.DataContext = vm;
+    }
 
     /// <summary>
     /// Wire up named Tags menu items and other named controls to their handlers.
@@ -58,20 +206,82 @@ public partial class MainWindow : Window
             autoTag2.Click += RunAutoTagger_Click;
         if (this.FindControl<MenuItem>("OpenTagRulesMenuItem") is { } tagRules)
             tagRules.Click += OpenTagRules_Click;
-        if (this.FindControl<MenuItem>("SaveProfileMenuItem2") is { } saveProfile2)
-            saveProfile2.Click += SaveProfile_Click;
 
         // Tag search box — Enter key adds the typed tag or first matching tag as a filter
         if (AssetBrowser?.FindControl<TextBox>("TagSearchBox") is { } searchBox)
         {
+            searchBox.KeyDown -= TagSearchBox_KeyDown;
             searchBox.KeyDown += TagSearchBox_KeyDown;
         }
 
-        // Rebuild filter badges whenever the FilterTags collection changes
-        if (DataContext is MainWindowViewModel vm)
+        SubscribeViewModelEvents();
+        RebuildCollectionsMenu();
+    }
+
+    private void SubscribeViewModelEvents()
+    {
+        if (_vmEventsSubscribed || DataContext is not MainWindowViewModel vm) return;
+        _vmEventsSubscribed = true;
+
+        vm.AssetBrowser.FilterTags.CollectionChanged += (_, _) => RebuildFilterTagBadges();
+        vm.IndexedScriptsUpdated += () =>
+            Avalonia.Threading.Dispatcher.UIThread.Post(SyncIndexedScriptsFromViewModel);
+        vm.TemplateLibrary.TemplatesChanged += () =>
+            Avalonia.Threading.Dispatcher.UIThread.Post(RefreshScriptTemplateFilterOptions);
+        vm.PropertyChanged += (_, args) =>
         {
-            vm.AssetBrowser.FilterTags.CollectionChanged += (_, _) => RebuildFilterTagBadges();
+            if (args.PropertyName == nameof(MainWindowViewModel.ActiveProfile))
+            {
+                Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                {
+                    RebuildCollectionsMenu();
+                    RefreshMetadataPanel();
+                });
+            }
+        };
+
+        RefreshScriptTemplateFilterOptions();
+        if (vm.IndexedScripts.Count > 0)
+            SyncIndexedScriptsFromViewModel();
+    }
+
+    private void RebuildCollectionsMenu()
+    {
+        var menu = this.FindControl<MenuItem>("AddSelectedToCollectionMenuItem");
+        if (menu is null) return;
+
+        var items = new List<MenuItem>();
+        if (DataContext is MainWindowViewModel vm && vm.ActiveProfile is not null && vm.ActiveProfile.Collections.Count > 0)
+        {
+            foreach (var col in vm.ActiveProfile.Collections)
+            {
+                var capturedId = col.Id;
+                var capturedName = col.Name;
+                var mi = new MenuItem { Header = $"📁 {col.Name} ({col.AssetIds.Count})" };
+                mi.Click += (_, _) =>
+                {
+                    if (vm.AssetBrowser.SelectedThumbnails.Count == 0)
+                    {
+                        vm.StatusMessage = "⚠ Select one or more assets in Asset Browser first";
+                        return;
+                    }
+                    vm.AssetBrowser.BulkAddToCollectionCommand.Execute(capturedId);
+                    vm.StatusMessage = $"✅ Added {vm.AssetBrowser.SelectedThumbnails.Count} asset(s) to '{capturedName}'";
+                    RebuildCollectionsMenu();
+                    RefreshMetadataPanel();
+                };
+                items.Add(mi);
+            }
         }
+        else
+        {
+            items.Add(new MenuItem { Header = "(open Tag & Collection Manager to create collections)", IsEnabled = false });
+        }
+
+        menu.ItemsSource = null;
+        menu.Items.Clear();
+        foreach (var mi in items)
+            menu.Items.Add(mi);
     }
 
     /// <summary>
@@ -157,7 +367,8 @@ public partial class MainWindow : Window
     private void InitializeCodeEditor()
     {
         var editor = CodePanel?.FindControl<TextEditor>("ServUoEditor");
-        if (editor is null) return;
+        if (editor is null || ReferenceEquals(_initializedEditor, editor)) return;
+        _initializedEditor = editor;
 
         // Initialize TextMate with Dark+ theme
         RegistryOptions? registryOptions = null;
@@ -214,43 +425,59 @@ public partial class MainWindow : Window
         // Sync ViewModel → Editors when code properties change
         if (DataContext is MainWindowViewModel vm)
         {
-            // Initial sync for ServUO
+            // Initial sync for ServUO & read-only tabs
+            _isUpdatingEditor = true;
             editor.Text = vm.GeneratedCode ?? string.Empty;
-
-            // Listen for ViewModel code changes
-            vm.PropertyChanged += (_, args) =>
+            foreach (var (name, property) in readOnlyEditors)
             {
-                if (_isUpdatingEditor) return;
-                _isUpdatingEditor = true;
-
-                if (args.PropertyName == nameof(vm.GeneratedCode))
-                    editor.Text = vm.GeneratedCode ?? string.Empty;
-
-                if (args.PropertyName == nameof(vm.SelectedPlayerContext))
+                var roEditor = CodePanel?.FindControl<TextEditor>(name);
+                if (roEditor is not null)
                 {
-                    var scriptList = CodePanel?.FindControl<ListBox>("ScriptFileList");
-                    if (scriptList is not null && scriptList.SelectedIndex >= 0)
-                    {
-                        ScriptFile_SelectionChanged(scriptList, null!);
-                    }
+                    var value = typeof(MainWindowViewModel).GetProperty(property)?.GetValue(vm) as string;
+                    roEditor.Text = value ?? string.Empty;
                 }
+            }
+            _isUpdatingEditor = false;
 
-                // Sync read-only editors
-                foreach (var (name, property) in readOnlyEditors)
+            if (!_vmCodeSubscribed)
+            {
+                _vmCodeSubscribed = true;
+                // Listen for ViewModel code changes
+                vm.PropertyChanged += (_, args) =>
                 {
-                    if (args.PropertyName == property)
+                    if (_isUpdatingEditor) return;
+                    _isUpdatingEditor = true;
+
+                    var activeServUoEditor = CodePanel?.FindControl<TextEditor>("ServUoEditor");
+                    if (args.PropertyName == nameof(vm.GeneratedCode) && activeServUoEditor is not null)
+                        activeServUoEditor.Text = vm.GeneratedCode ?? string.Empty;
+
+                    if (args.PropertyName == nameof(vm.SelectedPlayerContext))
                     {
-                        var roEditor = CodePanel?.FindControl<TextEditor>(name);
-                        if (roEditor is not null)
+                        var scriptList = CodePanel?.FindControl<ListBox>("ScriptFileList");
+                        if (scriptList is not null && scriptList.SelectedIndex >= 0)
                         {
-                            var value = typeof(MainWindowViewModel).GetProperty(property)?.GetValue(vm) as string;
-                            roEditor.Text = value ?? string.Empty;
+                            ScriptFile_SelectionChanged(scriptList, null!);
                         }
                     }
-                }
 
-                _isUpdatingEditor = false;
-            };
+                    // Sync read-only editors
+                    foreach (var (name, property) in readOnlyEditors)
+                    {
+                        if (args.PropertyName == property)
+                        {
+                            var roEditor = CodePanel?.FindControl<TextEditor>(name);
+                            if (roEditor is not null)
+                            {
+                                var value = typeof(MainWindowViewModel).GetProperty(property)?.GetValue(vm) as string;
+                                roEditor.Text = value ?? string.Empty;
+                            }
+                        }
+                    }
+
+                    _isUpdatingEditor = false;
+                };
+            }
 
             // Listen for ServUO editor text changes → ViewModel (editable)
             editor.TextChanged += (_, _) =>
@@ -336,6 +563,7 @@ public partial class MainWindow : Window
 
         vm.AssetBrowser.CreateCollectionCommand.Execute(input.Text);
         input.Text = string.Empty;
+        RebuildCollectionsMenu();
         RefreshMetadataPanel();
     }
 
@@ -546,7 +774,7 @@ public partial class MainWindow : Window
 
         if (_isAssetDragging && _draggedThumbnail is not null && DataContext is MainWindowViewModel vm)
         {
-            var canvas = CanvasViewControl?.FindControl<GumpCanvasControl>("GumpCanvas");
+            var canvas = CanvasView?.FindControl<GumpCanvasControl>("GumpCanvas");
             if (canvas is not null)
             {
                 var pos = e.GetPosition(canvas);
@@ -686,7 +914,7 @@ public partial class MainWindow : Window
         if (file is null) return;
 
         // Find the canvas control and render it
-        var canvas = CanvasViewControl?.FindControl<GumpCanvasControl>("GumpCanvas");
+        var canvas = CanvasView?.FindControl<GumpCanvasControl>("GumpCanvas");
         if (canvas is null) return;
 
         // Render the control to a bitmap
@@ -698,7 +926,7 @@ public partial class MainWindow : Window
 
         // Save to file
         await using var stream = await file.OpenWriteAsync();
-        renderTarget.Save(stream);
+        renderTarget.Save(stream, Avalonia.Media.Imaging.PngBitmapEncoderOptions.Default);
     }
 
     private void ExportPng_Click(object? sender, RoutedEventArgs e)
@@ -727,15 +955,92 @@ public partial class MainWindow : Window
     // ── Profile & Tagging Tools ────────────────────────────────
 
     /// <summary>
+    /// Open the full Shard Profile &amp; Directories Manager dialog.
+    /// </summary>
+    internal async void OpenProfileManager_Click(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainWindowViewModel vm) return;
+        var win = new ProfileManagerWindow(vm);
+        await win.ShowDialog<bool>(this);
+        RebuildCollectionsMenu();
+        RefreshMetadataPanel();
+    }
+
+    /// <summary>
+    /// Export the currently selected Code Panel tab to a script file (.cs / .scp / .py).
+    /// </summary>
+    internal async void ExportCode_Click(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainWindowViewModel vm) return;
+
+        var tabs = CodePanel?.FindControl<TabControl>("CodeTabs");
+        int tabIdx = tabs?.SelectedIndex ?? 0;
+
+        var (code, ext, label) = tabIdx switch
+        {
+            1 => (vm.RunUoCode, "cs", "RunUO C# Script"),
+            2 => (vm.ModernUoCode, "cs", "ModernUO C# Script"),
+            3 => (vm.SphereCode, "scp", "Sphere Script"),
+            4 => (vm.ClassicAssistCode, "py", "ClassicAssist Python Script"),
+            _ => (vm.GeneratedCode, "cs", "ServUO C# Script")
+        };
+
+        var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = $"Export {label}",
+            DefaultExtension = ext,
+            SuggestedFileName = vm.Document.GumpClassName,
+            FileTypeChoices = [new FilePickerFileType(label) { Patterns = [$"*.{ext}"] }]
+        });
+        if (file is null) return;
+
+        await File.WriteAllTextAsync(file.Path.LocalPath, code ?? string.Empty);
+        vm.StatusMessage = $"✅ Exported {label} → {Path.GetFileName(file.Path.LocalPath)}";
+    }
+
+    /// <summary>
+    /// Run gump validation and switch the Code Panel to the Problems tab.
+    /// </summary>
+    internal void RunValidation_Click(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainWindowViewModel vm) return;
+        vm.RegenerateCode();
+        var tabs = CodePanel?.FindControl<TabControl>("CodeTabs");
+        if (tabs is not null && tabs.ItemCount > 5)
+            tabs.SelectedIndex = 5; // Problems tab
+        vm.StatusMessage = vm.ProblemCount == 0
+            ? "✅ Validation passed — 0 problems found"
+            : $"⚠ Validation found {vm.ProblemCount} problem(s) ({vm.ErrorCount} errors, {vm.WarningCount} warnings)";
+    }
+
+    /// <summary>
+    /// Restores the default docked layout if panels were rearranged or resized.
+    /// </summary>
+    internal void ResetLayout_Click(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainWindowViewModel vm) return;
+        var dock = this.FindControl<Dock.Avalonia.Controls.DockControl>("MainDockControl");
+        if (dock?.Layout is not null && dock.Factory is not null)
+        {
+            dock.Factory.InitLayout(dock.Layout);
+            PushDataContextToDockedViews();
+            vm.StatusMessage = "✅ Window layout reset";
+        }
+    }
+
+    /// <summary>
     /// Save the active shard profile to disk.
     /// </summary>
     private async void SaveProfile_Click(object? sender, RoutedEventArgs e)
     {
-        if (DataContext is MainWindowViewModel vm && vm.ActiveProfile is not null)
+        if (DataContext is not MainWindowViewModel vm) return;
+        if (vm.ActiveProfile is null)
         {
-            await GumpForge.Core.Serialization.ProfileSerializer.SaveAsync(vm.ActiveProfile);
-            vm.StatusMessage = $"✅ Profile saved: {vm.ActiveProfile.ProfileName}";
+            OpenProfileManager_Click(sender, e);
+            return;
         }
+        await GumpForge.Core.Serialization.ProfileSerializer.SaveAsync(vm.ActiveProfile);
+        vm.StatusMessage = $"✅ Profile saved: {vm.ActiveProfile.ProfileName}";
     }
 
     /// <summary>
@@ -777,10 +1082,13 @@ public partial class MainWindow : Window
         if (sender is not ListBox lb) return;
 
         vm.AssetBrowser.SelectedThumbnails.Clear();
-        foreach (var item in lb.SelectedItems!)
+        if (lb.SelectedItems is not null)
         {
-            if (item is AssetThumbnail thumb)
-                vm.AssetBrowser.SelectedThumbnails.Add(thumb);
+            foreach (var item in lb.SelectedItems)
+            {
+                if (item is AssetThumbnail thumb)
+                    vm.AssetBrowser.SelectedThumbnails.Add(thumb);
+            }
         }
 
         // Update count label
@@ -800,25 +1108,41 @@ public partial class MainWindow : Window
     /// <summary>
     /// Open the Tag & Collection Manager modal window.
     /// </summary>
-    private void OpenTagManager_Click(object? sender, RoutedEventArgs e)
+    private async void OpenTagManager_Click(object? sender, RoutedEventArgs e)
     {
-        if (DataContext is not MainWindowViewModel vm || vm.ActiveProfile is null) return;
+        if (DataContext is not MainWindowViewModel vm) return;
+        if (vm.ActiveProfile is null)
+        {
+            vm.StatusMessage = "⚠ Open File → Shard Profile & Folders to create or load a profile first.";
+            OpenProfileManager_Click(sender, e);
+            return;
+        }
 
         var win = new TagCollectionWindow();
         win.Initialize(vm.ActiveProfile, vm);
-        win.ShowDialog(this);
+        await win.ShowDialog(this);
+        RebuildCollectionsMenu();
+        RefreshMetadataPanel();
     }
 
     /// <summary>
     /// Open the Tag & Collection Manager on the Rules tab.
     /// </summary>
-    private void OpenTagRules_Click(object? sender, RoutedEventArgs e)
+    private async void OpenTagRules_Click(object? sender, RoutedEventArgs e)
     {
-        if (DataContext is not MainWindowViewModel vm || vm.ActiveProfile is null) return;
+        if (DataContext is not MainWindowViewModel vm) return;
+        if (vm.ActiveProfile is null)
+        {
+            vm.StatusMessage = "⚠ Open File → Shard Profile & Folders to create or load a profile first.";
+            OpenProfileManager_Click(sender, e);
+            return;
+        }
 
         var win = new TagCollectionWindow();
         win.Initialize(vm.ActiveProfile, vm, openTab: 0);
-        win.ShowDialog(this);
+        await win.ShowDialog(this);
+        RebuildCollectionsMenu();
+        RefreshMetadataPanel();
     }
 
     /// <summary>
@@ -901,10 +1225,45 @@ public partial class MainWindow : Window
 
     // ── Script Analyzer ──────────────────────────────────────
 
-    private GumpForge.ScriptAnalysis.ScriptIndexer? _scriptIndexer;
     private List<GumpForge.ScriptAnalysis.IndexedScript> _indexedScripts = [];
     private List<GumpForge.ScriptAnalysis.IndexedScript> _filteredScripts = [];
     private GumpForge.ScriptAnalysis.RoslynGumpAnalyzer _gumpAnalyzer = new();
+
+    private void SyncIndexedScriptsFromViewModel()
+    {
+        if (DataContext is not MainWindowViewModel vm) return;
+        _indexedScripts = vm.IndexedScripts.ToList();
+
+        var statusLabel = CodePanel?.FindControl<TextBlock>("ScriptScanStatus");
+        if (statusLabel is not null && !string.IsNullOrEmpty(vm.ServerScriptsPath))
+            statusLabel.Text = $"✅ Found {_indexedScripts.Count} gump scripts in {Path.GetFileName(vm.ServerScriptsPath)}";
+
+        var badge = CodePanel?.FindControl<Border>("ScriptCountBadge");
+        var label = CodePanel?.FindControl<TextBlock>("ScriptCountLabel");
+        if (badge is not null && label is not null)
+        {
+            badge.IsVisible = _indexedScripts.Count > 0;
+            label.Text = _indexedScripts.Count.ToString();
+        }
+
+        RefreshScriptTemplateFilterOptions();
+        FilterScripts();
+    }
+
+    private void RefreshScriptTemplateFilterOptions()
+    {
+        var combo = CodePanel?.FindControl<ComboBox>("ScriptTemplateFilterCombo");
+        if (combo is null || DataContext is not MainWindowViewModel vm) return;
+
+        var previous = combo.SelectedItem?.ToString();
+        var options = new List<string> { "All Templates", "Any Applied Template" };
+        foreach (var t in vm.CustomTemplates)
+            options.Add($"Template: {t.Id}");
+        combo.ItemsSource = options;
+
+        int idx = previous is not null ? options.IndexOf(previous) : 0;
+        combo.SelectedIndex = idx >= 0 ? idx : 0;
+    }
 
     /// <summary>
     /// Opens a folder picker for the server's Scripts directory and scans for gump scripts.
@@ -921,11 +1280,8 @@ public partial class MainWindow : Window
 
         var path = folders[0].Path.LocalPath;
         var statusLabel = CodePanel?.FindControl<TextBlock>("ScriptScanStatus");
-        var scriptList = CodePanel?.FindControl<ListBox>("ScriptFileList");
 
         if (statusLabel is not null) statusLabel.Text = "Scanning...";
-
-        _scriptIndexer = new GumpForge.ScriptAnalysis.ScriptIndexer();
 
         var progress = new Progress<(int scanned, int found)>(p =>
         {
@@ -936,33 +1292,21 @@ public partial class MainWindow : Window
             });
         });
 
-        _indexedScripts = await _scriptIndexer.ScanDirectoryAsync(path, progress);
-
-        if (statusLabel is not null)
-            statusLabel.Text = $"✅ Found {_indexedScripts.Count} gump scripts in {Path.GetFileName(path)}";
-
-        // Update tab badge
-        var badge = CodePanel?.FindControl<Border>("ScriptCountBadge");
-        var label = CodePanel?.FindControl<TextBlock>("ScriptCountLabel");
-        if (badge is not null && label is not null)
+        if (DataContext is MainWindowViewModel vm)
         {
-            badge.IsVisible = _indexedScripts.Count > 0;
-            label.Text = _indexedScripts.Count.ToString();
-        }
+            // Switch to the Script Analyzer tab so the user sees scan progress and results immediately
+            var tabs = CodePanel?.FindControl<TabControl>("CodeTabs");
+            if (tabs is not null && tabs.ItemCount > 6)
+                tabs.SelectedIndex = 6;
 
-        // Reset query text when opening a new folder to start fresh
-        var searchTextBox = CodePanel?.FindControl<TextBox>("ScriptSearchTextBox");
-        if (searchTextBox is not null)
-        {
-            searchTextBox.Text = string.Empty;
-        }
+            await vm.IndexServerScriptsAsync(path, progress);
 
-        FilterScripts();
+            // Reset query text when opening a new folder to start fresh
+            var searchTextBox = CodePanel?.FindControl<TextBox>("ScriptSearchTextBox");
+            if (searchTextBox is not null)
+                searchTextBox.Text = string.Empty;
 
-        // Store scripts path on profile
-        if (DataContext is MainWindowViewModel vm && vm.ActiveProfile is not null)
-        {
-            // Could store this path on profile for re-use
+            SyncIndexedScriptsFromViewModel();
         }
     }
 
@@ -1035,40 +1379,53 @@ public partial class MainWindow : Window
         FilterScripts();
     }
 
+    internal void ScriptTemplateFilter_Changed(object? sender, SelectionChangedEventArgs e)
+    {
+        FilterScripts();
+    }
+
     private void FilterScripts()
     {
         var searchTextBox = CodePanel?.FindControl<TextBox>("ScriptSearchTextBox");
         var filenameCheckbox = CodePanel?.FindControl<CheckBox>("SearchFilenameCheckbox");
         var contentCheckbox = CodePanel?.FindControl<CheckBox>("SearchContentCheckbox");
+        var templateFilterCombo = CodePanel?.FindControl<ComboBox>("ScriptTemplateFilterCombo");
         var scriptList = CodePanel?.FindControl<ListBox>("ScriptFileList");
 
         if (searchTextBox is null || scriptList is null) return;
 
         string query = searchTextBox.Text?.Trim() ?? string.Empty;
+        string tplFilter = templateFilterCombo?.SelectedItem?.ToString() ?? "All Templates";
 
-        if (string.IsNullOrEmpty(query))
+        IEnumerable<GumpForge.ScriptAnalysis.IndexedScript> filtered = _indexedScripts;
+
+        if (tplFilter == "Any Applied Template")
         {
-            _filteredScripts = new List<GumpForge.ScriptAnalysis.IndexedScript>(_indexedScripts);
+            filtered = filtered.Where(s => s.AppliedTemplateIds.Count > 0);
         }
-        else
+        else if (tplFilter.StartsWith("Template: ", StringComparison.Ordinal))
+        {
+            string tid = tplFilter["Template: ".Length..];
+            filtered = filtered.Where(s => s.AppliedTemplateIds.Any(id => id.Equals(tid, StringComparison.OrdinalIgnoreCase)));
+        }
+
+        if (!string.IsNullOrEmpty(query))
         {
             bool searchFilename = filenameCheckbox?.IsChecked ?? false;
             bool searchContent = contentCheckbox?.IsChecked ?? false;
 
-            _filteredScripts = _indexedScripts.Where(s =>
+            filtered = filtered.Where(s =>
             {
                 bool match = false;
                 if (searchFilename && s.FileName.Contains(query, StringComparison.OrdinalIgnoreCase))
-                {
                     match = true;
-                }
                 if (searchContent && s.Content.Contains(query, StringComparison.OrdinalIgnoreCase))
-                {
                     match = true;
-                }
                 return match;
-            }).ToList();
+            });
         }
+
+        _filteredScripts = filtered.ToList();
 
         // Reset selection before updating ItemsSource to avoid firing SelectionChanged with invalid indices
         scriptList.SelectedIndex = -1;
@@ -1386,19 +1743,18 @@ public partial class MainWindow : Window
             }
         }
 
-        // ── Render Button ──
-        var renderBtn = new Button
+        // ── Inline Render Status Feedback ──
+        var renderStatusLabel = new TextBlock
         {
-            Content = "▶ Render Gump to Canvas",
-            Background = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#e94560")),
-            Foreground = Avalonia.Media.Brushes.White,
-            FontWeight = Avalonia.Media.FontWeight.Bold,
-            Margin = new Thickness(0, 12, 0, 0),
-            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
-            HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Center,
-            Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand)
+            Text = string.Empty,
+            FontSize = 10,
+            Foreground = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#8af")),
+            TextWrapping = Avalonia.Media.TextWrapping.Wrap,
+            Margin = new Thickness(0, 4, 0, 0),
+            IsVisible = false
         };
-        renderBtn.Click += async (s, ev) =>
+
+        async Task<bool> RenderSelectedGumpAsync()
         {
             var context = new Dictionary<string, string>();
             foreach (var kvp in inputControls)
@@ -1417,13 +1773,25 @@ public partial class MainWindow : Window
                 }
             }
 
+            var mainVm = this.DataContext as GumpForge.App.ViewModels.MainWindowViewModel;
+            if (mainVm is null)
+            {
+                renderStatusLabel.Text = "⚠ Main ViewModel not ready.";
+                renderStatusLabel.Foreground = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#f88"));
+                renderStatusLabel.IsVisible = true;
+                return false;
+            }
+
             try
             {
                 var sourceCode = await File.ReadAllTextAsync(script.FilePath);
-                var parser = new GumpForge.Parsers.ServUoParser();
-                
-                var mainVm = this.DataContext as GumpForge.App.ViewModels.MainWindowViewModel;
-                if (mainVm?.SelectedPlayerContext != null)
+                var parser = new GumpForge.Parsers.ServUoParser
+                {
+                    SourceFilePath = script.FilePath,
+                    TargetClassName = gump.ClassName
+                };
+
+                if (mainVm.SelectedPlayerContext != null)
                 {
                     // Look up AccessLevel and compute IsStaff
                     var accessLevelVar = mainVm.SelectedPlayerContext.Variables.FirstOrDefault(x => x.Name.Equals("AccessLevel", StringComparison.OrdinalIgnoreCase));
@@ -1506,40 +1874,291 @@ public partial class MainWindow : Window
                 }
 
                 var result = parser.Parse(sourceCode);
-                if (result.Document != null && mainVm != null)
+                if (result.Document != null)
                 {
                     result.Document.GumpClassName = gump.ClassName;
+                    result.Document.SourceScriptPath = script.FilePath;
                     mainVm.ResolveElementDimensions(result.Document);
                     int elCount = result.Document.GetAllElements().Count();
+
+                    // Choose the initial visible page like the UO client: Page 1 if present (renders Page 0 + Page 1),
+                    // otherwise the first non-empty page, otherwise Page 0.
+                    int initialPage = 0;
+                    var orderedPages = result.Document.Pages.OrderBy(p => p.PageNumber).ToList();
+                    if (orderedPages.Any(p => p.PageNumber == 1 && p.Elements.Count > 0))
+                        initialPage = 1;
+                    else if (orderedPages.FirstOrDefault(p => p.PageNumber == 0)?.Elements.Count == 0 &&
+                             orderedPages.FirstOrDefault(p => p.Elements.Count > 0) is { } nonEmpty)
+                        initialPage = nonEmpty.PageNumber;
+
                     mainVm.Document = result.Document;
                     mainVm.Document.PropertyChanged += (_, _) => mainVm.RegenerateCode();
                     mainVm.UndoStack.Clear();
                     mainVm.Selection.ClearSelection();
-                    mainVm.ActivePage = 0;
+                    mainVm.ActivePage = initialPage;
                     mainVm.Canvas.Document = mainVm.Document;
-                    mainVm.Canvas.ActivePage = 0;
+                    mainVm.Canvas.ActivePage = initialPage;
+                    mainVm.Canvas.PanX = 0;
+                    mainVm.Canvas.PanY = 0;
+                    mainVm.Canvas.Zoom = 1.0;
                     mainVm.Layers.Document = mainVm.Document;
                     mainVm.CodePanel.Document = mainVm.Document;
+                    mainVm.UpdateLinkedScriptLabel();
                     mainVm.Title = $"GumpForge — {gump.ClassName}";
-                    mainVm.StatusMessage = $"Rendered {gump.ClassName} ({elCount} elements)";
+                    mainVm.StatusMessage = elCount > 0
+                        ? $"✅ Rendered {gump.ClassName} ({elCount} elements, Page {initialPage})"
+                        : $"⚠ Parsed {gump.ClassName}, but 0 visual elements were produced (check dynamic/conditional parameters)";
 
+                    PushDataContextToDockedViews();
                     mainVm.ForceRepaintCanvas();
+                    CanvasView?.FindControl<GumpCanvasControl>("GumpCanvas")?.InvalidateVisual();
                     mainVm.RegenerateCode();
-                    mainVm.LogSim(string.Format("Successfully compiled and rendered '{0}' ({1} elements) to canvas.", gump.ClassName, elCount));
+                    mainVm.LogSim(string.Format("Successfully compiled and rendered '{0}' ({1} elements, Page {2}) to canvas.", gump.ClassName, elCount, initialPage));
+
+                    renderStatusLabel.Text = mainVm.StatusMessage;
+                    renderStatusLabel.Foreground = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse(elCount > 0 ? "#aad6a5" : "#fd0"));
+                    renderStatusLabel.IsVisible = true;
+                    return elCount > 0;
                 }
                 else if (result.Errors.Count > 0)
                 {
-                    var errs = string.Join("\n", result.Errors.Select(e => string.Format("Line {0}: {1}", e.Line, e.Message)));
-                    mainVm?.LogSim(string.Format("Render error:\n{0}", errs));
+                    var errs = string.Join("; ", result.Errors.Select(e => $"L{e.Line}: {e.Message}"));
+                    mainVm.StatusMessage = $"⛔ Render failed: {errs}";
+                    mainVm.LogSim($"Render error:\n{errs}");
+                    renderStatusLabel.Text = mainVm.StatusMessage;
+                    renderStatusLabel.Foreground = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#f88"));
+                    renderStatusLabel.IsVisible = true;
+                    return false;
                 }
+                return false;
             }
             catch (Exception ex)
             {
-                var mainVm = this.DataContext as GumpForge.App.ViewModels.MainWindowViewModel;
-                mainVm?.LogSim(string.Format("Render error: {0}", ex.Message));
+                mainVm.StatusMessage = $"⛔ Render error: {ex.Message}";
+                mainVm.LogSim($"Render error: {ex.Message}");
+                renderStatusLabel.Text = mainVm.StatusMessage;
+                renderStatusLabel.Foreground = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#f88"));
+                renderStatusLabel.IsVisible = true;
+                return false;
             }
+        }
+
+        // ── Render Button ──
+        var renderBtn = new Button
+        {
+            Content = "▶ Render Gump to Canvas",
+            Background = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#e94560")),
+            Foreground = Avalonia.Media.Brushes.White,
+            FontWeight = Avalonia.Media.FontWeight.Bold,
+            Margin = new Thickness(0, 12, 0, 0),
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Center,
+            Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand)
         };
+        renderBtn.Click += async (_, _) => await RenderSelectedGumpAsync();
         parent.Children.Add(renderBtn);
+
+        // ── Render & Apply Active Template Shortcut ──
+        var renderApplyBtn = new Button
+        {
+            Content = "✨ Render & Apply Template...",
+            Background = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#0f3460")),
+            Foreground = Avalonia.Media.Brushes.White,
+            FontWeight = Avalonia.Media.FontWeight.SemiBold,
+            Margin = new Thickness(0, 6, 0, 0),
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Center,
+            Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand)
+        };
+        renderApplyBtn.Click += async (_, _) =>
+        {
+            bool rendered = await RenderSelectedGumpAsync();
+            if (rendered && DataContext is MainWindowViewModel vm)
+                await OpenApplyTemplateDialogAsync(vm, vm.SelectedCustomTemplate);
+        };
+        parent.Children.Add(renderApplyBtn);
+        parent.Children.Add(renderStatusLabel);
+    }
+
+    // ── Template Builder, Approval Preview & Batch Queue ──────
+
+    internal async void OpenTemplateBuilder_Click(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainWindowViewModel vm) return;
+
+        var builder = new TemplateBuilderWindow(vm, vm.SelectedCustomTemplate);
+        var ok = await builder.ShowDialog<bool>(this);
+        if (ok && builder.RequestedApplyTemplate is not null)
+        {
+            await OpenApplyTemplateDialogAsync(vm, builder.RequestedApplyTemplate);
+        }
+    }
+
+    internal async void ApplyTemplate_Click(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainWindowViewModel vm) return;
+        await OpenApplyTemplateDialogAsync(vm, vm.SelectedCustomTemplate);
+    }
+
+    private async Task OpenApplyTemplateDialogAsync(MainWindowViewModel vm, GumpStyleTemplate? template)
+    {
+        template ??= vm.CustomTemplates.FirstOrDefault();
+        if (template is null)
+        {
+            vm.StatusMessage = "⚠ No templates available — open Template Builder to create one.";
+            return;
+        }
+
+        if (!vm.Document.GetAllElements().Any())
+        {
+            vm.StatusMessage = "⚠ Load or design a gump on the canvas before applying a template.";
+            return;
+        }
+
+        var plan = GumpForge.Core.Services.TemplateEngine.CreatePlan(
+            vm.Document,
+            template,
+            vm.TemplateLibrary.BuildLookup(),
+            vm.GetAssetDimensionsDelegate());
+
+        var dlg = new TemplateApprovalWindow(vm, plan);
+        var ok = await dlg.ShowDialog<bool>(this);
+        if (!ok || dlg.Decision == TemplateApprovalDecision.Cancelled)
+            return;
+
+        if (!string.IsNullOrWhiteSpace(dlg.LinkedScriptPath))
+            vm.Document.SourceScriptPath = dlg.LinkedScriptPath;
+
+        var commitCmd = GumpForge.Core.Services.TemplateEngine.CreateCommitCommand(vm.Document, dlg.Plan);
+        vm.UndoStack.Execute(commitCmd);
+        vm.ResolveElementDimensions(vm.Document);
+        vm.UpdateLinkedScriptLabel();
+        vm.ForceRepaintCanvas();
+        vm.RegenerateCode();
+
+        if (dlg.Decision == TemplateApprovalDecision.CommitAndDeployScript && !string.IsNullOrEmpty(vm.ServerScriptsPath))
+        {
+            await vm.IndexServerScriptsAsync(vm.ServerScriptsPath);
+        }
+        else if (dlg.Decision == TemplateApprovalDecision.CommitCanvasOnly)
+        {
+            vm.StatusMessage = $"✅ Applied template '{template.Name}' ({dlg.Plan.EnabledChangeCount} changes, Ctrl+Z to undo)";
+        }
+    }
+
+    internal async void BatchApplyTemplate_Click(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainWindowViewModel vm) return;
+
+        if (vm.IndexedScripts.Count == 0)
+        {
+            var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+            {
+                Title = "Select Server Scripts Folder for Batch Template Apply",
+                AllowMultiple = false
+            });
+            if (folders.Count == 0) return;
+            await vm.IndexServerScriptsAsync(folders[0].Path.LocalPath);
+        }
+
+        var batchWin = new BatchTemplateApplyWindow(vm, vm.SelectedCustomTemplate);
+        await batchWin.ShowDialog<bool>(this);
+        if (batchWin.DeployedFileCount > 0)
+        {
+            vm.StatusMessage = $"🚀 Batch applied template to {batchWin.DeployedFileCount} script(s).";
+        }
+    }
+
+    internal async void ExtractTemplateFromCanvas_Click(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainWindowViewModel vm) return;
+        if (!vm.Document.GetAllElements().Any())
+        {
+            vm.StatusMessage = "⚠ Canvas is empty — load a gump first to extract a template.";
+            return;
+        }
+
+        var extracted = GumpForge.Core.Services.TemplateExtractor.ExtractFromDocument(
+            vm.Document,
+            $"{vm.Document.GumpClassName} Theme",
+            "Extracted");
+
+        await vm.TemplateLibrary.SaveTemplateAsync(extracted);
+        vm.SelectedCustomTemplate = extracted;
+        vm.StatusMessage = $"🧪 Extracted template '{extracted.Name}' from current canvas.";
+
+        var builder = new TemplateBuilderWindow(vm, extracted);
+        var ok = await builder.ShowDialog<bool>(this);
+        if (ok && builder.RequestedApplyTemplate is not null)
+        {
+            await OpenApplyTemplateDialogAsync(vm, builder.RequestedApplyTemplate);
+        }
+    }
+
+    internal async void AddSelectedToTemplate_Click(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainWindowViewModel vm) return;
+        var tpl = vm.SelectedCustomTemplate;
+        if (tpl is null)
+        {
+            vm.StatusMessage = "⚠ Select a target template in the toolbar first.";
+            return;
+        }
+        if (!vm.Selection.HasSelection)
+        {
+            vm.StatusMessage = "⚠ Select one or more elements on the canvas first.";
+            return;
+        }
+
+        var updated = tpl.Clone();
+        int added = 0;
+        foreach (var el in vm.Selection.SelectedElements)
+        {
+            var comp = GumpForge.Core.Services.TemplateExtractor.CreateComponentFromElement(el, vm.Document);
+            updated.AddedComponents.Add(comp);
+            added++;
+        }
+
+        await vm.TemplateLibrary.SaveTemplateAsync(updated);
+        vm.SelectedCustomTemplate = vm.TemplateLibrary.FindById(updated.Id);
+        vm.StatusMessage = $"🧩 Added {added} selected element(s) to template '{updated.Name}'.";
+    }
+
+    internal async void ImportTemplateMenu_Click(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainWindowViewModel vm) return;
+
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Import GumpForge Template",
+            AllowMultiple = false,
+            FileTypeFilter = [new FilePickerFileType("GumpForge Template") { Patterns = ["*.gftemplate"] }]
+        });
+        if (files.Count == 0) return;
+
+        var imported = await vm.TemplateLibrary.ImportTemplateAsync(files[0].Path.LocalPath);
+        if (imported is not null)
+        {
+            vm.SelectedCustomTemplate = imported;
+            vm.StatusMessage = $"📥 Imported template '{imported.Name}'.";
+        }
+    }
+
+    internal async void ExportTemplateMenu_Click(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainWindowViewModel vm || vm.SelectedCustomTemplate is null) return;
+
+        var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Export GumpForge Template",
+            DefaultExtension = "gftemplate",
+            SuggestedFileName = GumpForge.Core.Serialization.TemplateSerializer.SanitizeFileName(vm.SelectedCustomTemplate.Name),
+            FileTypeChoices = [new FilePickerFileType("GumpForge Template") { Patterns = ["*.gftemplate"] }]
+        });
+        if (file is null) return;
+
+        await vm.TemplateLibrary.ExportTemplateAsync(vm.SelectedCustomTemplate, file.Path.LocalPath);
+        vm.StatusMessage = $"📤 Exported template '{vm.SelectedCustomTemplate.Name}'.";
     }
 
     private static void AddSectionHeader(StackPanel parent, string text)

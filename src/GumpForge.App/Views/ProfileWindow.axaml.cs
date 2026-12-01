@@ -114,10 +114,44 @@ public partial class ProfileWindow : Window
         }
     }
 
+    private async void BrowseServerScriptsFolder_Click(object? sender, RoutedEventArgs e)
+    {
+        var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+        {
+            Title = "Select Server Scripts Folder",
+            AllowMultiple = false
+        });
+
+        if (folders.Count > 0)
+        {
+            var input = this.FindControl<TextBox>("ScriptsPathInput");
+            if (input is not null)
+                input.Text = folders[0].Path.LocalPath;
+        }
+    }
+
+    private async void BrowseTemplatesFolder_Click(object? sender, RoutedEventArgs e)
+    {
+        var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+        {
+            Title = "Select Templates Directory",
+            AllowMultiple = false
+        });
+
+        if (folders.Count > 0)
+        {
+            var input = this.FindControl<TextBox>("TemplatesPathInput");
+            if (input is not null)
+                input.Text = folders[0].Path.LocalPath;
+        }
+    }
+
     private async void CreateProfile_Click(object? sender, RoutedEventArgs e)
     {
         var nameInput = this.FindControl<TextBox>("ProfileNameInput");
         var clientInput = this.FindControl<TextBox>("ClientPathInput");
+        var scriptsInput = this.FindControl<TextBox>("ScriptsPathInput");
+        var templatesInput = this.FindControl<TextBox>("TemplatesPathInput");
         var storageInput = this.FindControl<TextBox>("StoragePathInput");
 
         var profileName = nameInput?.Text?.Trim();
@@ -129,7 +163,9 @@ public partial class ProfileWindow : Window
         var profile = new ShardProfile
         {
             ProfileName = profileName,
-            ClientDataPath = clientInput?.Text ?? string.Empty
+            ClientDataPath = clientInput?.Text ?? string.Empty,
+            ServerScriptsPath = scriptsInput?.Text ?? string.Empty,
+            TemplatesDirectoryPath = templatesInput?.Text ?? string.Empty
         };
 
         // Determine save path

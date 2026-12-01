@@ -1,21 +1,25 @@
-using GumpForge.Core.Services;
-using GumpForge.Formats.Mul;
+using Avalonia.Threading;
+using GumpForge.App.Helpers;
 using GumpForge.App.ViewModels;
 using GumpForge.Core.Models;
+using GumpForge.Core.Services;
+using GumpForge.Formats.Mul;
+using GumpForge.Formats.Uop;
 using System.Security.Cryptography;
 
 namespace GumpForge.App.Services;
 
 /// <summary>
-/// Service responsible for loading gump art from MUL files into the Asset Browser.
-/// Runs on a background thread to avoid blocking the UI.
-/// Computes per-asset hashes for NEW/CHANGED detection when a profile is active.
+/// Service responsible for loading gump art from MUL or UOP files into the Asset Browser.
+/// Decodes and downscales thumbnails on a background thread, updates UI safely without
+/// O(N^2) container thrashing, supports cancellation, and computes per-asset hashes.
 /// </summary>
-public class AssetLoadingService
+public class AssetLoadingService : IDisposable
 {
     private readonly AssetBrowserViewModel _browser;
     private readonly AssetCache _cache;
     private GumpMulReader? _reader;
+    private GumpUopReader? _uopReader;
 
     public AssetLoadingService(AssetBrowserViewModel browser, AssetCache cache)
     {
@@ -24,26 +28,36 @@ public class AssetLoadingService
     }
 
     /// <summary>
-    /// Loads gump art assets from the specified client data folder.
-    /// Expects to find Gumpart.mul and Gumpidx.mul (case-insensitive).
-    /// When a profile is provided, computes hashes for change detection.
+    /// Loads gump art assets from the specified client data folder (MUL or gumpartLegacyMUL.uop).
     /// </summary>
-    public async Task LoadFromClientFolderAsync(string dataFolderPath, ShardProfile? profile = null)
+    public async Task LoadFromClientFolderAsync(string dataFolderPath, ShardProfile? profile = null, CancellationToken ct = default)
     {
-        // Find the MUL files (case-insensitive)
         var indexFile = FindFile(dataFolderPath, "gumpidx.mul");
         var dataFile = FindFile(dataFolderPath, "gumpart.mul");
+        var uopFile = (indexFile is null || dataFile is null)
+            ? FindFile(dataFolderPath, "gumpartLegacyMUL.uop")
+            : null;
 
-        if (indexFile is null || dataFile is null)
+        if ((indexFile is null || dataFile is null) && uopFile is null)
         {
-            return; // Files not found
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                _browser.LoadingStatusText = "No gump art files found in client folder";
+                _browser.IsLoading = false;
+            });
+            return;
         }
 
-        _browser.IsLoading = true;
-        _browser.AllThumbnails.Clear();
-        _browser.Thumbnails.Clear();
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            _browser.LoadingStatusText = "⏳ Scanning gump index...";
+            _browser.IsLoading = true;
+            _browser.TotalAssets = 0;
+            _browser.FilteredCount = 0;
+            _browser.AllThumbnails.Clear();
+            _browser.Thumbnails.Clear();
+        });
 
-        // Snapshot the previous hashes for comparison
         var previousHashes = profile?.AssetHashes.ToDictionary(kv => kv.Key, kv => kv.Value)
                              ?? new Dictionary<int, string>();
         var newHashes = new Dictionary<int, string>();
@@ -51,44 +65,94 @@ public class AssetLoadingService
         try
         {
             _reader?.Dispose();
-            _reader = new GumpMulReader(indexFile, dataFile);
+            _reader = null;
+            _uopReader?.Dispose();
+            _uopReader = null;
 
-            // Collect valid gump IDs first
+            bool useUop = uopFile is not null;
             var validIds = new List<int>();
+
             await Task.Run(() =>
             {
-                foreach (var id in _reader.GetValidGumpIds())
+                ct.ThrowIfCancellationRequested();
+                if (useUop)
                 {
-                    validIds.Add(id);
-                    // Cap at 50000 to avoid excessive memory use during scan
-                    if (validIds.Count >= 50000) break;
+                    _uopReader = new GumpUopReader(uopFile!);
+                    foreach (var id in _uopReader.GetValidGumpIds())
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        validIds.Add(id);
+                        if (validIds.Count >= 50000) break;
+                    }
                 }
+                else
+                {
+                    _reader = new GumpMulReader(indexFile!, dataFile!);
+                    foreach (var id in _reader.GetValidGumpIds())
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        validIds.Add(id);
+                        if (validIds.Count >= 50000) break;
+                    }
+                }
+            }, ct);
+
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                _browser.TotalAssets = validIds.Count;
+                _browser.LoadingStatusText = $"⏳ Loading 0 / {validIds.Count} assets...";
             });
 
-            _browser.TotalAssets = validIds.Count;
+            const int batchSize = 300;
+            bool firstPageShown = false;
+            int processed = 0;
 
-            // Load thumbnails in batches to keep the UI responsive
-            const int batchSize = 100;
             for (int i = 0; i < validIds.Count; i += batchSize)
             {
-                var batch = validIds.Skip(i).Take(batchSize).ToList();
-                var thumbnails = new List<AssetThumbnail>();
+                ct.ThrowIfCancellationRequested();
+                int count = Math.Min(batchSize, validIds.Count - i);
+                var batch = validIds.GetRange(i, count);
+                var thumbnails = new List<AssetThumbnail>(count);
 
                 await Task.Run(() =>
                 {
                     foreach (var id in batch)
                     {
-                        var entry = _reader.ReadGump(id);
-                        if (entry is not null && entry.IsValid)
-                        {
-                            // Cache the full pixel data
-                            _cache.Put("gumpart.mul", id, entry.PixelData, entry.Width, entry.Height);
+                        ct.ThrowIfCancellationRequested();
+                        bool isValid = false;
+                        int width = 0;
+                        int height = 0;
+                        byte[]? pixelData = null;
 
-                            // Compute hash for change detection
-                            var status = AssetStatus.None;
-                            if (profile is not null && entry.PixelData is not null)
+                        if (useUop)
+                        {
+                            var uopEntry = _uopReader?.ReadGump(id);
+                            if (uopEntry is not null && uopEntry.IsValid)
                             {
-                                var hash = ComputeHash(entry.PixelData);
+                                isValid = true;
+                                width = uopEntry.Width;
+                                height = uopEntry.Height;
+                                pixelData = uopEntry.PixelData;
+                            }
+                        }
+                        else
+                        {
+                            var mulEntry = _reader?.ReadGump(id);
+                            if (mulEntry is not null && mulEntry.IsValid)
+                            {
+                                isValid = true;
+                                width = mulEntry.Width;
+                                height = mulEntry.Height;
+                                pixelData = mulEntry.PixelData;
+                            }
+                        }
+
+                        if (isValid && pixelData is not null)
+                        {
+                            var status = AssetStatus.None;
+                            if (profile is not null)
+                            {
+                                var hash = ComputeHash(pixelData);
                                 newHashes[id] = hash;
 
                                 if (!previousHashes.TryGetValue(id, out var prevHash))
@@ -97,59 +161,92 @@ public class AssetLoadingService
                                     status = AssetStatus.Changed;
                             }
 
+                            // Downscale thumbnail on background thread so UI creation is instant & low-RAM
+                            var thumbPixels = BitmapHelper.DownscaleRgba(
+                                pixelData, width, height, 56, out int thumbW, out int thumbH);
+
                             thumbnails.Add(new AssetThumbnail
                             {
                                 GumpId = id,
-                                Width = entry.Width,
-                                Height = entry.Height,
-                                PixelData = entry.PixelData,
+                                Width = width,
+                                Height = height,
+                                ThumbnailWidth = thumbW,
+                                ThumbnailHeight = thumbH,
+                                ThumbnailPixels = thumbPixels,
                                 Status = status
                             });
                         }
                     }
+                }, ct);
+
+                processed += count;
+                ct.ThrowIfCancellationRequested();
+
+                bool showInitialPage = !firstPageShown && thumbnails.Count > 0;
+                if (showInitialPage)
+                    firstPageShown = true;
+
+                int progressSnapshot = processed;
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    foreach (var thumb in thumbnails)
+                        _browser.AllThumbnails.Add(thumb);
+
+                    _browser.LoadingStatusText = $"⏳ Loading {progressSnapshot} / {validIds.Count} assets...";
+
+                    // Populate Page 1 immediately on first batch, without tearing down/rebuilding on every batch
+                    if (showInitialPage)
+                        _browser.ApplyFilter(resetPage: true);
                 });
-
-                // Add to master list on the main thread
-                foreach (var thumb in thumbnails)
-                    _browser.AllThumbnails.Add(thumb);
-
-                // Apply current filter to show in UI
-                _browser.ApplyFilter();
             }
 
-            // Update profile hashes for next session
-            if (profile is not null)
+            if (profile is not null && !ct.IsCancellationRequested)
             {
                 profile.AssetHashes = newHashes;
             }
+
+            if (!ct.IsCancellationRequested)
+            {
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    _browser.TotalAssets = _browser.AllThumbnails.Count;
+                    _browser.ApplyFilter(resetPage: false);
+                });
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Replaced by a newer folder load — exit cleanly
         }
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"Error loading gump art: {ex.Message}");
+            if (!ct.IsCancellationRequested)
+            {
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    _browser.LoadingStatusText = $"⚠ Error loading assets: {ex.Message}";
+                });
+            }
         }
         finally
         {
-            _browser.IsLoading = false;
+            if (!ct.IsCancellationRequested)
+                await Dispatcher.UIThread.InvokeAsync(() => _browser.IsLoading = false);
         }
     }
 
-    /// <summary>
-    /// Computes a lightweight hash of pixel data for change detection.
-    /// Uses SHA256 truncated to 12 hex chars for compact storage.
-    /// </summary>
     private static string ComputeHash(byte[] pixelData)
     {
         var hash = SHA256.HashData(pixelData);
-        return Convert.ToHexString(hash, 0, 6); // 12 hex chars
+        return Convert.ToHexString(hash, 0, 6);
     }
 
     private static string? FindFile(string folder, string fileName)
     {
-        // Try exact match, then case-insensitive
         var path = Path.Combine(folder, fileName);
         if (File.Exists(path)) return path;
 
-        // Case-insensitive search
         try
         {
             return Directory.GetFiles(folder)
@@ -164,5 +261,6 @@ public class AssetLoadingService
     public void Dispose()
     {
         _reader?.Dispose();
+        _uopReader?.Dispose();
     }
 }

@@ -21,6 +21,7 @@ public class AssetManager : IDisposable
     private static AssetManager? _instance;
     public static AssetManager Instance => _instance ??= new AssetManager();
 
+    private readonly object _readerLock = new();
     private GumpMulReader? _reader;
     private GumpUopReader? _uopReader;
     private ArtReader? _artReader;
@@ -50,36 +51,39 @@ public class AssetManager : IDisposable
         var indexFile = FindFile(dataFolder, "Gumpidx.mul");
         var dataFile = FindFile(dataFolder, "Gumpart.mul");
 
-        if (indexFile is not null && dataFile is not null)
+        lock (_readerLock)
         {
-            // MUL files found — use legacy reader
-            _reader?.Dispose();
-            _reader = new GumpMulReader(indexFile, dataFile);
-            _uopReader?.Dispose();
-            _uopReader = null;
-        }
-        else
-        {
-            // Try UOP fallback: gumpartLegacyMUL.uop
-            var uopFile = FindFile(dataFolder, "gumpartLegacyMUL.uop");
-            if (uopFile is not null)
+            if (indexFile is not null && dataFile is not null)
             {
-                try
-                {
-                    _reader?.Dispose();
-                    _reader = null;
-                    _uopReader?.Dispose();
-                    _uopReader = new GumpUopReader(uopFile);
-                }
-                catch
-                {
-                    _uopReader = null;
-                    return;
-                }
+                // MUL files found — use legacy reader
+                _reader?.Dispose();
+                _reader = new GumpMulReader(indexFile, dataFile);
+                _uopReader?.Dispose();
+                _uopReader = null;
             }
             else
             {
-                return; // No gump data found
+                // Try UOP fallback: gumpartLegacyMUL.uop
+                var uopFile = FindFile(dataFolder, "gumpartLegacyMUL.uop");
+                if (uopFile is not null)
+                {
+                    try
+                    {
+                        _reader?.Dispose();
+                        _reader = null;
+                        _uopReader?.Dispose();
+                        _uopReader = new GumpUopReader(uopFile);
+                    }
+                    catch
+                    {
+                        _uopReader = null;
+                        return;
+                    }
+                }
+                else
+                {
+                    return; // No gump data found
+                }
             }
         }
         _bitmapCache.Clear();
@@ -192,7 +196,11 @@ public class AssetManager : IDisposable
     /// <summary>
     /// Check if a gump ID exists in the loaded MUL files.
     /// </summary>
-    public bool HasGump(int gumpId) => _reader?.HasGump(gumpId) ?? _uopReader?.HasGump(gumpId) ?? false;
+    public bool HasGump(int gumpId)
+    {
+        lock (_readerLock)
+            return _reader?.HasGump(gumpId) ?? _uopReader?.HasGump(gumpId) ?? false;
+    }
 
     /// <summary>
     /// Remove a gump entry from the MUL files.
@@ -225,26 +233,29 @@ public class AssetManager : IDisposable
         int width = 0, height = 0;
         bool valid = false;
 
-        if (_reader is not null)
+        lock (_readerLock)
         {
-            var entry = _reader.ReadGump(gumpId);
-            if (entry is not null && entry.IsValid)
+            if (_reader is not null)
             {
-                pixelData = entry.PixelData;
-                width = entry.Width;
-                height = entry.Height;
-                valid = true;
+                var entry = _reader.ReadGump(gumpId);
+                if (entry is not null && entry.IsValid)
+                {
+                    pixelData = entry.PixelData;
+                    width = entry.Width;
+                    height = entry.Height;
+                    valid = true;
+                }
             }
-        }
-        else if (_uopReader is not null)
-        {
-            var entry = _uopReader.ReadGump(gumpId);
-            if (entry is not null && entry.IsValid)
+            else if (_uopReader is not null)
             {
-                pixelData = entry.PixelData;
-                width = entry.Width;
-                height = entry.Height;
-                valid = true;
+                var entry = _uopReader.ReadGump(gumpId);
+                if (entry is not null && entry.IsValid)
+                {
+                    pixelData = entry.PixelData;
+                    width = entry.Width;
+                    height = entry.Height;
+                    valid = true;
+                }
             }
         }
 
@@ -277,17 +288,20 @@ public class AssetManager : IDisposable
         int width = 0, height = 0;
         bool valid = false;
 
-        if (_reader is not null)
+        lock (_readerLock)
         {
-            var entry = _reader.ReadGump(gumpId);
-            if (entry is not null && entry.IsValid)
-                (pixelData, width, height, valid) = (entry.PixelData, entry.Width, entry.Height, true);
-        }
-        else if (_uopReader is not null)
-        {
-            var entry = _uopReader.ReadGump(gumpId);
-            if (entry is not null && entry.IsValid)
-                (pixelData, width, height, valid) = (entry.PixelData, entry.Width, entry.Height, true);
+            if (_reader is not null)
+            {
+                var entry = _reader.ReadGump(gumpId);
+                if (entry is not null && entry.IsValid)
+                    (pixelData, width, height, valid) = (entry.PixelData, entry.Width, entry.Height, true);
+            }
+            else if (_uopReader is not null)
+            {
+                var entry = _uopReader.ReadGump(gumpId);
+                if (entry is not null && entry.IsValid)
+                    (pixelData, width, height, valid) = (entry.PixelData, entry.Width, entry.Height, true);
+            }
         }
 
         if (!valid || pixelData is null)
@@ -427,17 +441,17 @@ public class AssetManager : IDisposable
     /// </summary>
     public (int Width, int Height)? GetDimensions(int gumpId)
     {
-        if (_reader is not null)
+        lock (_readerLock)
         {
-            var entry = _reader.ReadGump(gumpId);
-            if (entry is not null && entry.IsValid)
-                return (entry.Width, entry.Height);
-        }
-        else if (_uopReader is not null)
-        {
-            var entry = _uopReader.ReadGump(gumpId);
-            if (entry is not null && entry.IsValid)
-                return (entry.Width, entry.Height);
+            if (_reader is not null)
+                return _reader.ReadGumpDimensions(gumpId);
+
+            if (_uopReader is not null)
+            {
+                var entry = _uopReader.ReadGump(gumpId);
+                if (entry is not null && entry.IsValid)
+                    return (entry.Width, entry.Height);
+            }
         }
         return null;
     }

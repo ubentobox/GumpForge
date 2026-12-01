@@ -57,23 +57,28 @@ public static class BitmapHelper
     }
 
     /// <summary>
-    /// Create a scaled thumbnail from raw pixel data.
-    /// Simple nearest-neighbor downscale for thumbnails.
+    /// Downscales raw RGBA8888 pixel data on any thread (no Avalonia UI objects created).
     /// </summary>
-    public static WriteableBitmap? CreateThumbnail(byte[] pixelData, int srcWidth, int srcHeight, int maxSize = 64)
+    public static byte[] DownscaleRgba(byte[] pixelData, int srcWidth, int srcHeight, int maxSize, out int dstWidth, out int dstHeight)
     {
         if (pixelData.Length == 0 || srcWidth <= 0 || srcHeight <= 0)
-            return null;
+        {
+            dstWidth = 0;
+            dstHeight = 0;
+            return [];
+        }
 
-        // Calculate scaled dimensions maintaining aspect ratio
         double scale = Math.Min((double)maxSize / srcWidth, (double)maxSize / srcHeight);
         if (scale >= 1.0)
-            return CreateBitmap(pixelData, srcWidth, srcHeight); // No downscale needed
+        {
+            dstWidth = srcWidth;
+            dstHeight = srcHeight;
+            return pixelData;
+        }
 
-        int dstWidth = Math.Max(1, (int)(srcWidth * scale));
-        int dstHeight = Math.Max(1, (int)(srcHeight * scale));
+        dstWidth = Math.Max(1, (int)(srcWidth * scale));
+        dstHeight = Math.Max(1, (int)(srcHeight * scale));
 
-        // Nearest-neighbor downscale
         byte[] scaledPixels = new byte[dstWidth * dstHeight * 4];
         for (int dy = 0; dy < dstHeight; dy++)
         {
@@ -98,6 +103,19 @@ public static class BitmapHelper
             }
         }
 
-        return CreateBitmap(scaledPixels, dstWidth, dstHeight);
+        return scaledPixels;
+    }
+
+    /// <summary>
+    /// Create a scaled thumbnail from raw pixel data.
+    /// Simple nearest-neighbor downscale for thumbnails.
+    /// </summary>
+    public static WriteableBitmap? CreateThumbnail(byte[] pixelData, int srcWidth, int srcHeight, int maxSize = 64)
+    {
+        var scaled = DownscaleRgba(pixelData, srcWidth, srcHeight, maxSize, out int dstWidth, out int dstHeight);
+        if (scaled.Length == 0 || dstWidth <= 0 || dstHeight <= 0)
+            return null;
+
+        return CreateBitmap(scaled, dstWidth, dstHeight);
     }
 }

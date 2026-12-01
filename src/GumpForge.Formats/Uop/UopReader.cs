@@ -55,7 +55,7 @@ public class UopReader : IDisposable
 
     public UopReader(string uopPath)
     {
-        _stream = File.OpenRead(uopPath);
+        _stream = new FileStream(uopPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
         _reader = new BinaryReader(_stream);
 
         // Validate magic bytes: "MYP\0"

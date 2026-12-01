@@ -83,6 +83,10 @@ public static class ProjectSerializer
         public bool IsClosable { get; set; } = true;
         public bool IsResizable { get; set; }
         public bool IsDisposable { get; set; } = true;
+        public string? SourceScriptPath { get; set; }
+        public bool IsClientSynthesized { get; set; }
+        public string? AppliedTemplateId { get; set; }
+        public string? AppliedTemplateName { get; set; }
         public List<PageDto> Pages { get; set; } = [];
         public List<CustomAssetDto> CustomAssets { get; set; } = [];
     }
@@ -106,6 +110,7 @@ public static class ProjectSerializer
         public int Page { get; set; }
         public bool IsLocked { get; set; }
         public bool IsVisible { get; set; } = true;
+        public ElementTemplateProvenance? TemplateInfo { get; set; }
 
         // Type-specific properties stored as a dictionary
         public Dictionary<string, JsonElement> Properties { get; set; } = [];
@@ -134,7 +139,11 @@ public static class ProjectSerializer
             IsDraggable = doc.IsDraggable,
             IsClosable = doc.IsClosable,
             IsResizable = doc.IsResizable,
-            IsDisposable = doc.IsDisposable
+            IsDisposable = doc.IsDisposable,
+            SourceScriptPath = doc.SourceScriptPath,
+            IsClientSynthesized = doc.IsClientSynthesized,
+            AppliedTemplateId = doc.AppliedTemplateId,
+            AppliedTemplateName = doc.AppliedTemplateName
         };
 
         foreach (var page in doc.Pages)
@@ -174,7 +183,8 @@ public static class ProjectSerializer
             Height = element.Height,
             Page = element.Page,
             IsLocked = element.IsLocked,
-            IsVisible = element.IsVisible
+            IsVisible = element.IsVisible,
+            TemplateInfo = element.TemplateInfo?.Clone()
         };
 
         // Serialize type-specific properties
@@ -190,8 +200,9 @@ public static class ProjectSerializer
 
     private static bool IsBaseProperty(string name)
     {
-        return name is "name" or "x" or "y" or "width" or "height" or "page"
-            or "isLocked" or "isVisible" or "colorTag" or "elementType";
+        return name is "id" or "name" or "x" or "y" or "width" or "height" or "page"
+            or "isLocked" or "isVisible" or "colorTag" or "elementType"
+            or "sourceInfo" or "templateInfo";
     }
 
     private static GumpDocument FromDto(ProjectDto dto)
@@ -209,7 +220,11 @@ public static class ProjectSerializer
             IsDraggable = dto.IsDraggable,
             IsClosable = dto.IsClosable,
             IsResizable = dto.IsResizable,
-            IsDisposable = dto.IsDisposable
+            IsDisposable = dto.IsDisposable,
+            SourceScriptPath = dto.SourceScriptPath,
+            IsClientSynthesized = dto.IsClientSynthesized,
+            AppliedTemplateId = dto.AppliedTemplateId,
+            AppliedTemplateName = dto.AppliedTemplateName
         };
 
         doc.Pages.Clear();
@@ -343,6 +358,7 @@ public static class ProjectSerializer
         element.Page = dto.Page;
         element.IsLocked = dto.IsLocked;
         element.IsVisible = dto.IsVisible;
+        element.TemplateInfo = dto.TemplateInfo?.Clone();
 
         return element;
     }

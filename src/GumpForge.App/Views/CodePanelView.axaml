@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:GumpForge.App.ViewModels"
              xmlns:services="using:GumpForge.Core.Services"
+             xmlns:appServices="using:GumpForge.App.Services"
              xmlns:ae="using:AvaloniaEdit"
              x:Class="GumpForge.App.Views.CodePanelView"
              x:DataType="vm:MainWindowViewModel">
@@ -27,7 +28,7 @@
             <TextBlock Text="{Binding CodePanel.ParseErrors}" Foreground="#f88" FontSize="10" TextWrapping="Wrap"/>
         </Border>
 
-        <TabControl Background="Transparent">
+        <TabControl Name="CodeTabs" Background="Transparent">
             <TabControl.Styles>
                 <Style Selector="TabItem">
                     <Setter Property="Foreground" Value="#888"/>
@@ -130,21 +131,31 @@
                     <!-- Left: Script list -->
                     <DockPanel>
                         <StackPanel DockPanel.Dock="Top" Spacing="4" Margin="4">
-                            <Button Content="📂 Open Server Scripts Folder..." Click="OpenScriptsFolder_Click"
-                                    Background="#0f3460" Foreground="White" FontSize="11"
-                                    FontWeight="Bold" CornerRadius="3" Padding="8,4"
-                                    HorizontalAlignment="Stretch"/>
+                            <Grid ColumnDefinitions="*,4,Auto">
+                                <Button Grid.Column="0" Content="📂 Open Server Scripts Folder..." Click="OpenScriptsFolder_Click"
+                                        Background="#0f3460" Foreground="White" FontSize="11"
+                                        FontWeight="Bold" CornerRadius="3" Padding="8,4"
+                                        HorizontalAlignment="Stretch"/>
+                                <Button Grid.Column="2" Content="🗂 Batch Apply" Click="BatchApplyTemplate_Click"
+                                        Background="#2a1a40" Foreground="#e0d0ff" FontSize="10"
+                                        FontWeight="Bold" CornerRadius="3" Padding="8,4"
+                                        ToolTip.Tip="Batch apply a template across multiple server scripts"/>
+                            </Grid>
                             <TextBlock Name="ScriptScanStatus" Foreground="#666" FontSize="9"/>
-                            <TextBox Name="ScriptSearchTextBox" PlaceholderText="Search scripts..." FontSize="11"
+                            <TextBox Name="ScriptSearchTextBox" PlaceholderText="Search scripts (e.g. spellbook.cs)..." FontSize="11"
                                      TextChanged="ScriptSearch_TextChanged"
                                      Background="#0a0a1a" BorderBrush="#1a1a40" CornerRadius="3"
                                      Padding="6,4" Margin="0,2,0,0"/>
-                            <StackPanel Orientation="Horizontal" Spacing="12" Margin="4,2,0,0">
-                                <CheckBox Name="SearchFilenameCheckbox" Content="Filename" IsChecked="True" FontSize="10"
+                            <Grid ColumnDefinitions="Auto,Auto,*,Auto" Margin="2,2,0,0">
+                                <CheckBox Grid.Column="0" Name="SearchFilenameCheckbox" Content="Filename" IsChecked="True" FontSize="10"
+                                          IsCheckedChanged="SearchOption_Changed" Margin="0,0,8,0"/>
+                                <CheckBox Grid.Column="1" Name="SearchContentCheckbox" Content="Content" IsChecked="False" FontSize="10"
                                           IsCheckedChanged="SearchOption_Changed"/>
-                                <CheckBox Name="SearchContentCheckbox" Content="Content" IsChecked="False" FontSize="10"
-                                          IsCheckedChanged="SearchOption_Changed"/>
-                            </StackPanel>
+                                <ComboBox Grid.Column="3" Name="ScriptTemplateFilterCombo" Width="130" Height="22" FontSize="9"
+                                          Background="#0a0a1a" Foreground="#a5c8d6" BorderBrush="#1a1a40"
+                                          SelectionChanged="TemplateFilter_Changed"
+                                          ToolTip.Tip="Filter scripts by applied GumpForge template"/>
+                            </Grid>
                         </StackPanel>
                         <ListBox Name="ScriptFileList" Background="#0a0a1a" BorderBrush="#1a1a40"
                                  BorderThickness="1" Margin="4,0,0,4"
@@ -181,8 +192,8 @@
             <TabItem Header="🔌 Live Link &amp; Sim">
                 <Grid ColumnDefinitions="*,4,1.5*,4,*">
                     <!-- Left column: Connection control + Active subject player context -->
-                    <DockPanel Margin="4">
-                        <StackPanel DockPanel.Dock="Top" Spacing="6">
+                    <ScrollViewer Margin="4" VerticalScrollBarVisibility="Auto">
+                        <StackPanel Spacing="6">
                             <Border Background="#16213e" BorderBrush="#1a1a40" BorderThickness="1" CornerRadius="4" Padding="8">
                                 <StackPanel Spacing="4">
                                     <TextBlock Text="Server Connection" FontSize="11" FontWeight="Bold" Foreground="#e94560"/>
@@ -193,7 +204,7 @@
                                 </StackPanel>
                             </Border>
 
-                            <Border Background="#16213e" BorderBrush="#1a1a40" BorderThickness="1" CornerRadius="4" Padding="8" Margin="0,4,0,0">
+                            <Border Background="#16213e" BorderBrush="#1a1a40" BorderThickness="1" CornerRadius="4" Padding="8">
                                 <StackPanel Spacing="4">
                                     <TextBlock Text="In-Game Actions" FontSize="11" FontWeight="Bold" Foreground="#e94560"/>
                                     <Button Content="🎯 Target Any ([gf)" Command="{Binding RequestTargetAnyCommand}" IsEnabled="{Binding IsLinkConnected}" Classes="toolbar-btn" HorizontalAlignment="Stretch" Margin="0,4,0,0"/>
@@ -203,12 +214,30 @@
                                     <TextBlock Text="Active Subject Player:" FontSize="10" Foreground="#888"/>
                                     <TextBlock Text="{Binding SubjectPlayerName, FallbackValue='None'}" FontWeight="Bold" FontSize="12" Foreground="#c8d6e5"/>
                                     <Button Content="👤 Set Context Character as Subject" Command="{Binding SendContextAsSubjectCommand}" IsEnabled="{Binding IsLinkConnected}" Classes="toolbar-btn" HorizontalAlignment="Stretch"/>
+                                    <Separator Margin="0,4" Background="#333"/>
+                                    <Button Content="✨ Apply Template to Loaded Gump..." Click="ApplyTemplate_Click" Background="#e94560" Foreground="White" FontWeight="Bold" FontSize="10" Padding="8,5" CornerRadius="3" HorizontalAlignment="Stretch"/>
                                 </StackPanel>
                             </Border>
+
+                            <Border Background="#16213e" BorderBrush="#1a1a40" BorderThickness="1" CornerRadius="4" Padding="8">
+                                <StackPanel Spacing="4">
+                                    <Grid ColumnDefinitions="*,Auto">
+                                        <TextBlock Grid.Column="0" Text="Open Gumps on Subject" FontSize="11" FontWeight="Bold" Foreground="#e94560" VerticalAlignment="Center"/>
+                                        <Button Grid.Column="1" Content="🔄" Command="{Binding RefreshRemoteOpenGumpsCommand}" IsEnabled="{Binding IsLinkConnected}" FontSize="10" Padding="5,2" Background="#0f3460" Foreground="White" CornerRadius="3" ToolTip.Tip="Refresh open gumps list"/>
+                                    </Grid>
+                                    <ListBox ItemsSource="{Binding RemoteOpenGumps}" SelectedItem="{Binding SelectedRemoteOpenGump}" MaxHeight="90" Background="#0a0a1a" BorderBrush="#1a1a40" BorderThickness="1">
+                                        <ListBox.ItemTemplate>
+                                            <DataTemplate x:DataType="appServices:RemoteOpenGumpInfo">
+                                                <TextBlock Text="{Binding DisplayLabel}" FontSize="10" Foreground="#dce6f5"/>
+                                            </DataTemplate>
+                                        </ListBox.ItemTemplate>
+                                    </ListBox>
+                                    <Button Content="📥 Load Selected Open Gump" Command="{Binding LoadSelectedRemoteOpenGumpCommand}" CommandParameter="{Binding SelectedRemoteOpenGump}" IsEnabled="{Binding IsLinkConnected}" Classes="toolbar-btn" HorizontalAlignment="Stretch"/>
+                                </StackPanel>
+                            </Border>
+                            <TextBlock Text="GumpForgeLink.cs port: 2595. Use [gf in-game or buttons above." FontSize="10" Foreground="#555" TextWrapping="Wrap" Margin="2,2,0,4"/>
                         </StackPanel>
-                        <TextBlock DockPanel.Dock="Bottom" Text="GumpForgeLink.cs port: 2594. Run [gf on server to get PIN." FontSize="10" Foreground="#555" TextWrapping="Wrap" Margin="0,4,0,0"/>
-                        <Border/>
-                    </DockPanel>
+                    </ScrollViewer>
 
                     <GridSplitter Grid.Column="1" Background="#1a1a2e" ResizeDirection="Columns"/>
 
@@ -217,7 +246,7 @@
                         <TextBlock DockPanel.Dock="Top" Text="{Binding InspectedObjectName, FallbackValue='Properties Inspector'}" FontWeight="Bold" FontSize="11" Foreground="#888" Margin="4,2"/>
                         <ListBox ItemsSource="{Binding InspectedObjectProperties}" Background="#0a0a1a" BorderThickness="1" BorderBrush="#1a1a40" Margin="4">
                             <ListBox.ItemTemplate>
-                                <DataTemplate>
+                                <DataTemplate x:DataType="vm:PropertyRow">
                                     <Grid ColumnDefinitions="110,12,*">
                                         <TextBlock Grid.Column="0" Text="{Binding Name}" FontWeight="Bold" Foreground="#a0a0ff" VerticalAlignment="Center" FontSize="11"/>
                                         <TextBlock Grid.Column="1" Text=":" Foreground="#555" VerticalAlignment="Center" FontSize="11"/>

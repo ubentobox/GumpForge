@@ -113,8 +113,8 @@
                         <ListBox.ItemTemplate>
                             <DataTemplate x:DataType="models:PlayerVariableEntry">
                                 <Grid ColumnDefinitions="*,12,*">
-                                    <TextBox Grid.Column="0" Text="{Binding Name, Mode=TwoWay}" Watermark="Variable Name" Padding="6,4" Height="28" FontSize="12" Background="#16213e" BorderThickness="1"/>
-                                    <TextBox Grid.Column="2" Text="{Binding Value, Mode=TwoWay}" Watermark="Value" Padding="6,4" Height="28" FontSize="12" Background="#16213e" BorderThickness="1"/>
+                                    <TextBox Grid.Column="0" Text="{Binding Name, Mode=TwoWay}" PlaceholderText="Variable Name" Padding="6,4" Height="28" FontSize="12" Background="#16213e" BorderThickness="1"/>
+                                    <TextBox Grid.Column="2" Text="{Binding Value, Mode=TwoWay}" PlaceholderText="Value" Padding="6,4" Height="28" FontSize="12" Background="#16213e" BorderThickness="1"/>
                                 </Grid>
                             </DataTemplate>
                         </ListBox.ItemTemplate>

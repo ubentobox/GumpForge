@@ -63,8 +63,8 @@ public static class AutoTagger
 
         var mgr = AssetManager.Instance;
 
-        // Tag by user-editable ID range rules
-        TagByIdRanges(profile);
+        // Tag by user-editable ID range rules (only existing assets when client art is loaded)
+        TagByIdRanges(profile, mgr);
 
         // Tag from containers.txt if available
         if (!string.IsNullOrEmpty(clientDataPath))
@@ -85,8 +85,10 @@ public static class AutoTagger
     /// Tags gump assets using the profile's editable TagRules collection.
     /// Only applies enabled rules. Respects SuppressedAutoTags.
     /// </summary>
-    private static void TagByIdRanges(ShardProfile profile)
+    private static void TagByIdRanges(ShardProfile profile, AssetManager mgr)
     {
+        bool filterToExisting = mgr.IsLoaded;
+
         foreach (var rule in profile.TagRules)
         {
             if (!rule.IsEnabled || string.IsNullOrWhiteSpace(rule.Tag))
@@ -94,6 +96,9 @@ public static class AutoTagger
 
             for (int id = rule.StartId; id <= rule.EndId; id++)
             {
+                if (filterToExisting && !mgr.HasGump(id))
+                    continue;
+
                 var meta = GetOrCreateMeta(profile, id);
                 AddAutoTagIfNotSuppressed(meta, rule.Tag);
             }

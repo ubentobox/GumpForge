@@ -9,8 +9,8 @@
         xmlns:conv="using:GumpForge.App.Converters"
         xmlns:ae="using:AvaloniaEdit"
         xmlns:dock="using:Dock.Model.Avalonia.Controls"
+        xmlns:dockModel="using:Dock.Model.Avalonia"
         xmlns:dockCtrl="using:Dock.Avalonia.Controls"
-        xmlns:dockMvvm="using:Dock.Model.Mvvm"
         xmlns:views="using:GumpForge.App.Views"
         mc:Ignorable="d" d:DesignWidth="1400" d:DesignHeight="900"
         x:Class="GumpForge.App.Views.MainWindow"
@@ -76,6 +76,9 @@
             <MenuItem Header="_File">
                 <MenuItem Header="_New" Command="{Binding NewDocumentCommand}" InputGesture="Ctrl+N"/>
                 <MenuItem Header="New from _Template...">
+                    <MenuItem Header="✨ From Selected Custom Template" Command="{Binding NewFromCustomTemplateCommand}" CommandParameter="{Binding SelectedCustomTemplate}"/>
+                    <MenuItem Header="🎨 Open Template Builder Studio..." Click="OpenTemplateBuilder_Click"/>
+                    <Separator/>
                     <MenuItem Header="Simple Dialog" Command="{Binding NewFromTemplateCommand}" CommandParameter="{Binding Templates[1]}"/>
                     <MenuItem Header="Confirmation Dialog" Command="{Binding NewFromTemplateCommand}" CommandParameter="{Binding Templates[2]}"/>
                     <MenuItem Header="Tabbed Panel" Command="{Binding NewFromTemplateCommand}" CommandParameter="{Binding Templates[3]}"/>
@@ -89,10 +92,15 @@
                 <MenuItem Header="_Save" Command="{Binding SaveDocumentCommand}" InputGesture="Ctrl+S"/>
                 <MenuItem Header="Save _As..." Command="{Binding SaveDocumentAsCommand}" InputGesture="Ctrl+Shift+S"/>
                 <Separator/>
+                <MenuItem Header="🗂 Shard _Profile &amp; Folders..." Click="OpenProfileManager_Click"/>
+                <MenuItem Header="💾 Save Active _Profile" Click="SaveProfile_Click"/>
+                <Separator/>
                 <MenuItem Header="_Import from Code..." Command="{Binding ImportFromCodeCommand}"/>
-                <MenuItem Header="Open _Client Folder..." Command="{Binding OpenClientFolderCommand}"/>
+                <MenuItem Header="Open UO _Client Folder..." Command="{Binding OpenClientFolderCommand}"/>
+                <MenuItem Header="Open Server Sc_ripts Folder..." Click="OpenScriptsFolder_Click"/>
                 <Separator/>
                 <MenuItem Header="_Export as PNG..." InputGesture="F5" Click="ExportPng_Click"/>
+                <MenuItem Header="Export to _MUL" InputGesture="F6" Command="{Binding ExportToMulCommand}"/>
                 <Separator/>
                 <MenuItem Header="E_xit" Click="Exit_Click"/>
             </MenuItem>
@@ -117,6 +125,8 @@
                 <MenuItem Header="Zoom _Out" Command="{Binding ZoomOutCommand}" InputGesture="Ctrl+OemMinus"/>
                 <MenuItem Header="Zoom to _Fit" Command="{Binding ZoomFitCommand}"/>
                 <MenuItem Header="Zoom _1:1" Command="{Binding ZoomResetCommand}"/>
+                <Separator/>
+                <MenuItem Header="Reset Window _Layout" Click="ResetLayout_Click"/>
             </MenuItem>
             <MenuItem Header="_Insert">
                 <MenuItem Header="_Background" Command="{Binding AddBackgroundCommand}"/>
@@ -155,31 +165,37 @@
                 <MenuItem Header="Bring For_ward" Command="{Binding BringForwardCommand}"/>
                 <MenuItem Header="Send Back_ward" Command="{Binding SendBackwardCommand}"/>
             </MenuItem>
+            <MenuItem Header="Te_mplates">
+                <MenuItem Header="🎨 Template _Builder Studio..." Click="OpenTemplateBuilder_Click"/>
+                <MenuItem Header="✨ _Apply Template to Current Gump..." Click="ApplyTemplate_Click"/>
+                <MenuItem Header="🗂 _Batch Apply Template to Scripts..." Click="BatchApplyTemplate_Click"/>
+                <Separator/>
+                <MenuItem Header="🧪 _Extract Template from Current Gump" Click="ExtractTemplateFromCanvas_Click"/>
+                <MenuItem Header="🧩 Add _Selected Element(s) to Active Template" Click="AddSelectedToTemplate_Click"/>
+                <Separator/>
+                <MenuItem Header="📄 _New Gump from Selected Template" Command="{Binding NewFromCustomTemplateCommand}" CommandParameter="{Binding SelectedCustomTemplate}"/>
+                <MenuItem Header="📥 _Import Template (.gftemplate)..." Click="ImportTemplateMenu_Click"/>
+                <MenuItem Header="📤 E_xport Selected Template..." Click="ExportTemplateMenu_Click"/>
+            </MenuItem>
             <MenuItem Header="Ta_gs">
                 <MenuItem Header="Tag &amp; Collection _Manager..." Name="OpenTagManagerMenuItem"/>
                 <Separator/>
                 <MenuItem Header="_Add Tag to Selected..." Name="BulkAddTagMenuItem"/>
                 <MenuItem Header="_Remove Tag from Selected..." Name="BulkRemoveTagMenuItem"/>
                 <Separator/>
-                <MenuItem Header="Add Selected to _Collection">
-                    <MenuItem Header="(open manager to create collections)" IsEnabled="False"/>
-                </MenuItem>
+                <MenuItem Header="Add Selected to _Collection" Name="AddSelectedToCollectionMenuItem"/>
                 <Separator/>
                 <MenuItem Header="_Run Auto-Tagger" Name="RunAutoTaggerMenuItem2"/>
                 <MenuItem Header="_Edit Auto-Tag Rules..." Name="OpenTagRulesMenuItem"/>
-                <Separator/>
-                <MenuItem Header="_Save Profile" Name="SaveProfileMenuItem2"/>
             </MenuItem>
             <MenuItem Header="_Tools">
                 <MenuItem Header="_Apply Code to Canvas" Command="{Binding ApplyCodeCommand}"/>
+                <MenuItem Header="_Export Active Code Tab..." Click="ExportCode_Click"/>
                 <Separator/>
                 <MenuItem Header="_Import Images..." Command="{Binding ImportCustomAssetCommand}"/>
-                <MenuItem Header="_Export Code..."/>
+                <MenuItem Header="⚠ Run _Validation" Click="RunValidation_Click"/>
                 <Separator/>
-                <MenuItem Header="Save _Profile" Click="SaveProfile_Click"/>
-                <MenuItem Header="_Run Auto-Tagger" Click="RunAutoTagger_Click"/>
-                <Separator/>
-                <MenuItem Header="_Validation"/>
+                <MenuItem Header="🗂 Shard _Profile &amp; Preferences..." Click="OpenProfileManager_Click"/>
             </MenuItem>
             <MenuItem Header="_Server">
                 <MenuItem Header="_Connect..." Command="{Binding ConnectToServerCommand}"/>
@@ -196,54 +212,82 @@
             </MenuItem>
         </Menu>
 
-        <!-- ═══════════ TOOLBAR ═══════════ -->
+        <!-- ═══════════ TOOLBAR (2 clean rows — never clips on 1000px+ screens) ═══════════ -->
         <Border DockPanel.Dock="Top" Background="#16213e" Padding="4,3" BorderBrush="#1a1a40" BorderThickness="0,0,0,1">
-            <StackPanel Orientation="Horizontal" Spacing="2">
-                <Button Classes="toolbar-btn" Content="▊ New" Command="{Binding NewDocumentCommand}" ToolTip.Tip="New Document"/>
-                <Border Width="1" Background="#333" Margin="4,2"/>
-                <Button Classes="toolbar-btn" Content="↶ Undo" Command="{Binding UndoCommand}" ToolTip.Tip="Undo"/>
-                <Button Classes="toolbar-btn" Content="↷ Redo" Command="{Binding RedoCommand}" ToolTip.Tip="Redo"/>
-                <Border Width="1" Background="#333" Margin="4,2"/>
-                <Button Classes="toolbar-btn" Content="⊞ Grid" Command="{Binding ToggleGridCommand}" ToolTip.Tip="Toggle Grid"/>
-                <Button Classes="toolbar-btn" Content="📏 Snap" Command="{Binding ToggleSnapCommand}" ToolTip.Tip="Toggle Snap to Grid"/>
-                <Button Classes="toolbar-btn" Content="🗙 Guides" Command="{Binding ClearGuidesCommand}" ToolTip.Tip="Clear all guide lines (double-click rulers to add)"/>
-                <Border Width="1" Background="#333" Margin="4,2"/>
-                <Button Classes="toolbar-btn" Content="↤ Align L" Command="{Binding AlignLeftCommand}" ToolTip.Tip="Align Left"/>
-                <Button Classes="toolbar-btn" Content="↦ Align R" Command="{Binding AlignRightCommand}" ToolTip.Tip="Align Right"/>
-                <Button Classes="toolbar-btn" Content="↥ Align T" Command="{Binding AlignTopCommand}" ToolTip.Tip="Align Top"/>
-                <Button Classes="toolbar-btn" Content="↧ Align B" Command="{Binding AlignBottomCommand}" ToolTip.Tip="Align Bottom"/>
-                <Border Width="1" Background="#333" Margin="4,2"/>
-                <Button Classes="toolbar-btn" Content="+ BG" Command="{Binding AddBackgroundCommand}" ToolTip.Tip="Add Background"/>
-                <Button Classes="toolbar-btn" Content="+ Btn" Command="{Binding AddButtonCommand}" ToolTip.Tip="Add Button"/>
-                <Button Classes="toolbar-btn" Content="+ Lbl" Command="{Binding AddLabelCommand}" ToolTip.Tip="Add Label"/>
-                <Button Classes="toolbar-btn" Content="+ Img" Command="{Binding AddImageCommand}" ToolTip.Tip="Add Image"/>
-                <Border Width="1" Background="#333" Margin="4,2"/>
-                <Button Classes="toolbar-btn" Content="📸 PNG" Click="ExportPng_Click" ToolTip.Tip="Export canvas as PNG (F5)"/>
-                <Button Classes="toolbar-btn" Content="📦 MUL" Command="{Binding ExportToMulCommand}" ToolTip.Tip="Export gump to MUL files (F6)"/>
-                <Button Classes="toolbar-btn" Content="🖼️ Import" Command="{Binding ImportCustomAssetCommand}" ToolTip.Tip="Import PNG as custom gump art"/>
-                <Button Classes="toolbar-btn" Content="🎭 Demo" Command="{Binding AddSampleElementsCommand}" ToolTip.Tip="Add sample elements" Background="#e94560" Foreground="White"/>
-                <Border Width="1" Background="#333" Margin="4,2"/>
+            <StackPanel Spacing="3">
+                <!-- Row 1: Document, Canvas, Insert & Export -->
+                <WrapPanel Orientation="Horizontal">
+                    <Button Classes="toolbar-btn" Content="▊ New" Command="{Binding NewDocumentCommand}" ToolTip.Tip="New Document"/>
+                    <Border Width="1" Background="#333" Margin="4,2"/>
+                    <Button Classes="toolbar-btn" Content="↶ Undo" Command="{Binding UndoCommand}" ToolTip.Tip="Undo"/>
+                    <Button Classes="toolbar-btn" Content="↷ Redo" Command="{Binding RedoCommand}" ToolTip.Tip="Redo"/>
+                    <Border Width="1" Background="#333" Margin="4,2"/>
+                    <Button Classes="toolbar-btn" Content="⊞ Grid" Command="{Binding ToggleGridCommand}" ToolTip.Tip="Toggle Grid"/>
+                    <Button Classes="toolbar-btn" Content="📏 Snap" Command="{Binding ToggleSnapCommand}" ToolTip.Tip="Toggle Snap to Grid"/>
+                    <Button Classes="toolbar-btn" Content="🗙 Guides" Command="{Binding ClearGuidesCommand}" ToolTip.Tip="Clear all guide lines (double-click rulers to add)"/>
+                    <Border Width="1" Background="#333" Margin="4,2"/>
+                    <Button Classes="toolbar-btn" Content="↤ Align L" Command="{Binding AlignLeftCommand}" ToolTip.Tip="Align Left"/>
+                    <Button Classes="toolbar-btn" Content="↦ Align R" Command="{Binding AlignRightCommand}" ToolTip.Tip="Align Right"/>
+                    <Button Classes="toolbar-btn" Content="↥ Align T" Command="{Binding AlignTopCommand}" ToolTip.Tip="Align Top"/>
+                    <Button Classes="toolbar-btn" Content="↧ Align B" Command="{Binding AlignBottomCommand}" ToolTip.Tip="Align Bottom"/>
+                    <Border Width="1" Background="#333" Margin="4,2"/>
+                    <Button Classes="toolbar-btn" Content="+ BG" Command="{Binding AddBackgroundCommand}" ToolTip.Tip="Add Background"/>
+                    <Button Classes="toolbar-btn" Content="+ Btn" Command="{Binding AddButtonCommand}" ToolTip.Tip="Add Button"/>
+                    <Button Classes="toolbar-btn" Content="+ Lbl" Command="{Binding AddLabelCommand}" ToolTip.Tip="Add Label"/>
+                    <Button Classes="toolbar-btn" Content="+ Img" Command="{Binding AddImageCommand}" ToolTip.Tip="Add Image"/>
+                    <Border Width="1" Background="#333" Margin="4,2"/>
+                    <Button Classes="toolbar-btn" Content="📸 PNG" Click="ExportPng_Click" ToolTip.Tip="Export canvas as PNG (F5)"/>
+                    <Button Classes="toolbar-btn" Content="📦 MUL" Command="{Binding ExportToMulCommand}" ToolTip.Tip="Export gump to MUL files (F6)"/>
+                    <Button Classes="toolbar-btn" Content="🖼️ Import" Command="{Binding ImportCustomAssetCommand}" ToolTip.Tip="Import PNG as custom gump art"/>
+                    <Button Classes="toolbar-btn" Content="🎭 Demo" Command="{Binding AddSampleElementsCommand}" ToolTip.Tip="Add sample elements" Background="#e94560" Foreground="White"/>
+                </WrapPanel>
 
-                <!-- Mode Toggle -->
-                <ToggleButton Classes="toolbar-btn" IsChecked="{Binding IsSimulationMode}" ToolTip.Tip="Toggle between Edit and Play/Simulate modes"
-                               Content="{Binding ModeText}" Background="{Binding ModeBackground}" Foreground="{Binding ModeForeground}"/>
+                <!-- Row 2: Mode, Shard Profile, Player Context, Template Quick-Apply & Zoom -->
+                <WrapPanel Orientation="Horizontal">
+                    <ToggleButton Classes="toolbar-btn" IsChecked="{Binding IsSimulationMode}" ToolTip.Tip="Toggle between Edit and Play/Simulate modes"
+                                   Content="{Binding ModeText}" Background="{Binding ModeBackground}" Foreground="{Binding ModeForeground}"/>
 
-                <Border Width="1" Background="#333" Margin="4,2"/>
+                    <Border Width="1" Background="#333" Margin="4,2"/>
 
-                <!-- Player Context -->
-                <TextBlock Text="Player Context:" Foreground="#a0a0a0" FontSize="11" VerticalAlignment="Center" Margin="6,0,4,0"/>
-                <ComboBox ItemsSource="{Binding PlayerContexts}" SelectedItem="{Binding SelectedPlayerContext}" Width="150" Height="24" FontSize="11" VerticalAlignment="Center" Background="#16213e" Foreground="#c8d6e5">
-                    <ComboBox.ItemTemplate>
-                        <DataTemplate>
-                            <TextBlock Text="{Binding Name}"/>
-                        </DataTemplate>
-                    </ComboBox.ItemTemplate>
-                </ComboBox>
-                <Button Content="⚙" Command="{Binding ManagePlayerContextsCommand}" ToolTip.Tip="Manage Player Context Profiles" Classes="toolbar-btn" Margin="4,0,0,0" Height="24" Width="24" VerticalContentAlignment="Center" HorizontalContentAlignment="Center"/>
-                
-                <Border Width="1" Background="#333" Margin="4,2"/>
-                <TextBlock Text="Zoom:" VerticalAlignment="Center" Margin="4,0" Foreground="#888"/>
-                <TextBlock Text="{Binding Canvas.Zoom, StringFormat={}{0:P0}}" VerticalAlignment="Center" Foreground="#e94560" FontWeight="Bold"/>
+                    <Button Classes="toolbar-btn" Click="OpenProfileManager_Click" Background="#0f3460" Foreground="#c8e6ff"
+                            ToolTip.Tip="Open Shard Profile &amp; Directories Manager (Client, Scripts, Templates folders)">
+                        <StackPanel Orientation="Horizontal" Spacing="4">
+                            <TextBlock Text="🗂 Profile:" Foreground="#88aaff" FontSize="11"/>
+                            <TextBlock Text="{Binding ActiveProfileDisplayName}" Foreground="White" FontWeight="SemiBold" FontSize="11"/>
+                        </StackPanel>
+                    </Button>
+
+                    <Border Width="1" Background="#333" Margin="4,2"/>
+
+                    <!-- Player Context -->
+                    <TextBlock Text="Player Context:" Foreground="#a0a0a0" FontSize="11" VerticalAlignment="Center" Margin="4,0,4,0"/>
+                    <ComboBox ItemsSource="{Binding PlayerContexts}" SelectedItem="{Binding SelectedPlayerContext}" Width="150" Height="24" FontSize="11" VerticalAlignment="Center" Background="#0a0a1a" Foreground="#c8d6e5">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate x:DataType="models:PlayerContextProfile">
+                                <TextBlock Text="{Binding Name}"/>
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                    <Button Content="⚙" Command="{Binding ManagePlayerContextsCommand}" ToolTip.Tip="Manage Player Context Profiles" Classes="toolbar-btn" Margin="3,0,0,0" Height="24" Width="26" VerticalContentAlignment="Center" HorizontalContentAlignment="Center"/>
+
+                    <Border Width="1" Background="#333" Margin="4,2"/>
+
+                    <!-- Template Quick-Apply -->
+                    <TextBlock Text="Template:" Foreground="#a0a0a0" FontSize="11" VerticalAlignment="Center" Margin="4,0,4,0"/>
+                    <ComboBox ItemsSource="{Binding CustomTemplates}" SelectedItem="{Binding SelectedCustomTemplate}" Width="180" Height="24" FontSize="11" VerticalAlignment="Center" Background="#0a0a1a" Foreground="#c8d6e5">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate x:DataType="models:GumpStyleTemplate">
+                                <TextBlock Text="{Binding Name}"/>
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                    <Button Content="✨ Apply" Click="ApplyTemplate_Click" ToolTip.Tip="Preview and apply the selected template to the current gump" Classes="toolbar-btn" Background="#e94560" Foreground="White" FontWeight="SemiBold" Margin="3,0,0,0" Height="24"/>
+                    <Button Content="🎨 Builder" Click="OpenTemplateBuilder_Click" ToolTip.Tip="Open Template Builder Studio" Classes="toolbar-btn" Background="#0f3460" Foreground="White" Margin="2,0,0,0" Height="24"/>
+
+                    <Border Width="1" Background="#333" Margin="4,2"/>
+                    <TextBlock Text="Zoom:" VerticalAlignment="Center" Margin="4,0" Foreground="#888" FontSize="11"/>
+                    <TextBlock Text="{Binding Canvas.Zoom, StringFormat={}{0:P0}}" VerticalAlignment="Center" Foreground="#e94560" FontWeight="Bold" FontSize="11"/>
+                </WrapPanel>
             </StackPanel>
         </Border>
 
@@ -263,7 +307,6 @@
                     <TextBlock Text="H:" Foreground="#666" FontSize="10" Margin="0,0,2,0"/>
                     <TextBlock Text="{Binding Selection.PrimarySelection.Height}" Foreground="#aaa" FontSize="10"/>
                 </StackPanel>
-                <TextBlock Grid.Column="2"/>
                 <TextBlock Grid.Column="3" Foreground="#555" FontSize="10" VerticalAlignment="Center" Margin="0,0,12,0">
                     <TextBlock.Text>
                         <MultiBinding StringFormat="Grid: {0}  Snap: {1}">
@@ -272,7 +315,8 @@
                         </MultiBinding>
                     </TextBlock.Text>
                 </TextBlock>
-                <TextBlock Grid.Column="4" Text="Target: ServUO" Foreground="#666" FontSize="10" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                <TextBlock Grid.Column="4" Text="{Binding LinkedSourceScriptLabel}" Foreground="#7fb3d5" FontSize="10" VerticalAlignment="Center" Margin="0,0,12,0"
+                           ToolTip.Tip="Linked server .cs script for Roslyn patching"/>
                 <TextBlock Grid.Column="5" Foreground="#888" FontSize="10" VerticalAlignment="Center" Margin="0,0,12,0">
                     <TextBlock.Text>
                         <MultiBinding StringFormat="W: {0}  H: {1}">
@@ -303,15 +347,15 @@
         </Border>
 
         <!-- ═══════════ MAIN CONTENT ═══════════ -->
-        <dockCtrl:DockControl InitializeLayout="True" InitializeFactory="True" Margin="4">
+        <dockCtrl:DockControl Name="MainDockControl" InitializeLayout="True" InitializeFactory="True" DefaultContext="{Binding}" Margin="4">
             <dockCtrl:DockControl.Factory>
-                <dockMvvm:Factory />
+                <dockModel:Factory />
             </dockCtrl:DockControl.Factory>
             <dock:RootDock Id="Root" ActiveDockable="MainLayout" DefaultDockable="MainLayout">
                 <dock:ProportionalDock Id="MainLayout" Orientation="Horizontal">
                     <!-- Left Panel: Asset Browser -->
                     <dock:ToolDock Id="LeftPane" Proportion="0.18">
-                        <dock:Tool Id="AssetBrowser" Title="🎨 Asset Browser" CanClose="False">
+                        <dock:Tool Id="AssetBrowser" Title="🎨 Asset Browser" CanClose="False" Context="{Binding}">
                             <dock:Tool.Content>
                                 <views:AssetBrowserView x:Name="AssetBrowserViewControl" />
                             </dock:Tool.Content>
@@ -321,14 +365,14 @@
                     <!-- Center split: Canvas (top) and Code (bottom) -->
                     <dock:ProportionalDock Id="CenterPane" Orientation="Vertical" Proportion="0.64">
                         <dock:DocumentDock Id="CanvasPane" Proportion="0.65" CanClose="False">
-                            <dock:Document Id="Canvas" Title="📐 Canvas" CanClose="False">
+                            <dock:Document Id="Canvas" Title="📐 Canvas" CanClose="False" Context="{Binding}">
                                 <dock:Document.Content>
                                     <views:CanvasView x:Name="CanvasViewControl" />
                                 </dock:Document.Content>
                             </dock:Document>
                         </dock:DocumentDock>
                         <dock:ToolDock Id="CodePane" Proportion="0.35">
-                            <dock:Tool Id="Code" Title="💻 Code" CanClose="False">
+                            <dock:Tool Id="Code" Title="💻 Code" CanClose="False" Context="{Binding}">
                                 <dock:Tool.Content>
                                     <views:CodePanelView x:Name="CodePanelViewControl" />
                                 </dock:Tool.Content>
@@ -339,14 +383,14 @@
                     <!-- Right split: Layers (top) and Properties (bottom) -->
                     <dock:ProportionalDock Id="RightPane" Orientation="Vertical" Proportion="0.18">
                         <dock:ToolDock Id="LayersPane" Proportion="0.5">
-                            <dock:Tool Id="Layers" Title="📑 Layers" CanClose="False">
+                            <dock:Tool Id="Layers" Title="📑 Layers" CanClose="False" Context="{Binding}">
                                 <dock:Tool.Content>
                                     <views:LayersView x:Name="LayersViewControl" />
                                 </dock:Tool.Content>
                             </dock:Tool>
                         </dock:ToolDock>
                         <dock:ToolDock Id="PropertiesPane" Proportion="0.5">
-                            <dock:Tool Id="Properties" Title="⚙ Properties" CanClose="False">
+                            <dock:Tool Id="Properties" Title="⚙ Properties" CanClose="False" Context="{Binding}">
                                 <dock:Tool.Content>
                                     <views:PropertiesView x:Name="PropertiesViewControl" />
                                 </dock:Tool.Content>

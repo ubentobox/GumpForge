@@ -1,0 +1,145 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:views="using:GumpForge.App.Views"
+        x:Class="GumpForge.App.Views.ProfileManagerWindow"
+        Title="GumpForge — Shard Profile &amp; Directories Manager"
+        Width="700" Height="600"
+        MinWidth="560" MinHeight="480"
+        Background="#1a1a2e"
+        WindowStartupLocation="CenterOwner">
+
+    <Window.Styles>
+        <Style Selector="TextBlock">
+            <Setter Property="Foreground" Value="#e0e0e0"/>
+        </Style>
+        <Style Selector="TextBox">
+            <Setter Property="Background" Value="#0a0a1a"/>
+            <Setter Property="Foreground" Value="#e0e0e0"/>
+            <Setter Property="BorderBrush" Value="#2a2a50"/>
+            <Setter Property="Padding" Value="8,5"/>
+            <Setter Property="FontSize" Value="12"/>
+        </Style>
+        <Style Selector="Button.primary">
+            <Setter Property="Background" Value="#e94560"/>
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="CornerRadius" Value="3"/>
+            <Setter Property="Padding" Value="14,6"/>
+            <Setter Property="FontSize" Value="12"/>
+        </Style>
+        <Style Selector="Button.secondary">
+            <Setter Property="Background" Value="#0f3460"/>
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="CornerRadius" Value="3"/>
+            <Setter Property="Padding" Value="10,5"/>
+            <Setter Property="FontSize" Value="11"/>
+        </Style>
+        <Style Selector="TextBlock.hdr">
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Foreground" Value="#e94560"/>
+            <Setter Property="Margin" Value="0,8,0,2"/>
+        </Style>
+    </Window.Styles>
+
+    <DockPanel Margin="14">
+        <StackPanel DockPanel.Dock="Top" Spacing="2" Margin="0,0,0,10">
+            <TextBlock Text="🗂 Shard Profile &amp; Directories Manager" FontSize="18" FontWeight="Bold" Foreground="#e94560"/>
+            <TextBlock Text="Configure UO client data, server Scripts/ directory, shared templates folder, editor defaults, or switch profiles."
+                       FontSize="11" Foreground="#888" TextWrapping="Wrap"/>
+        </StackPanel>
+
+        <Border DockPanel.Dock="Bottom" Background="#16213e" BorderBrush="#2a2a50" BorderThickness="1"
+                CornerRadius="4" Padding="10,8" Margin="0,10,0,0">
+            <Grid ColumnDefinitions="*,Auto,Auto">
+                <TextBlock Name="StatusLabel" Text="Ready" VerticalAlignment="Center" Foreground="#8af" FontSize="11"/>
+                <Button Grid.Column="1" Content="Close" Click="Close_Click"
+                        Background="#1a1a2e" Foreground="#ccc" Padding="14,6" CornerRadius="3" Margin="0,0,8,0"/>
+                <Button Grid.Column="2" Content="💾 Save &amp; Apply Profile" Click="SaveAndApply_Click" Classes="primary"/>
+            </Grid>
+        </Border>
+
+        <TabControl Name="ManagerTabs" Background="Transparent">
+            <!-- TAB 1: Active Profile Directories & Preferences -->
+            <TabItem Header="⚙ Active Profile &amp; Folders">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="4,8">
+                    <StackPanel Spacing="8">
+                        <TextBlock Text="Profile Identity" Classes="hdr"/>
+                        <Grid ColumnDefinitions="140,*">
+                            <TextBlock Text="Profile Name:" VerticalAlignment="Center" FontSize="11" Foreground="#b0c4de"/>
+                            <TextBox Grid.Column="1" Name="ProfileNameBox" PlaceholderText="e.g. Ultima-Adventures Dev"/>
+                        </Grid>
+
+                        <TextBlock Text="Shard Directories" Classes="hdr"/>
+
+                        <StackPanel Spacing="3">
+                            <TextBlock Text="UO Client Data Folder (gumpart.mul / gumpartLegacyMUL.uop, hues.mul, cliloc.enu)" FontSize="11" Foreground="#b0c4de"/>
+                            <Grid ColumnDefinitions="*,6,Auto">
+                                <TextBox Grid.Column="0" Name="ClientPathBox" PlaceholderText="Select UO client data directory..."/>
+                                <Button Grid.Column="2" Content="Browse..." Click="BrowseClient_Click" Classes="secondary"/>
+                            </Grid>
+                        </StackPanel>
+
+                        <StackPanel Spacing="3">
+                            <TextBlock Text="Server Scripts Folder (Scripts/ — used by Script Analyzer, Live Link matching &amp; Batch Apply)" FontSize="11" Foreground="#b0c4de"/>
+                            <Grid ColumnDefinitions="*,6,Auto">
+                                <TextBox Grid.Column="0" Name="ScriptsPathBox" PlaceholderText="Select server Scripts/ directory..."/>
+                                <Button Grid.Column="2" Content="Browse..." Click="BrowseScripts_Click" Classes="secondary"/>
+                            </Grid>
+                        </StackPanel>
+
+                        <StackPanel Spacing="3">
+                            <TextBlock Text="Templates Directory (.gftemplate files — leave blank for %AppData%/GumpForge/Templates/&lt;Profile&gt;/)" FontSize="11" Foreground="#b0c4de"/>
+                            <Grid ColumnDefinitions="*,6,Auto,4,Auto">
+                                <TextBox Grid.Column="0" Name="TemplatesPathBox" PlaceholderText="Optional custom or Git-tracked templates folder..."/>
+                                <Button Grid.Column="2" Content="Browse..." Click="BrowseTemplates_Click" Classes="secondary"/>
+                                <Button Grid.Column="4" Content="Default" Click="ResetTemplatesPath_Click" Classes="secondary"/>
+                            </Grid>
+                        </StackPanel>
+
+                        <TextBlock Text="Editor Preferences" Classes="hdr"/>
+                        <Grid ColumnDefinitions="130,85,18,140,85" RowDefinitions="Auto,6,Auto,6,Auto">
+                            <TextBlock Grid.Row="0" Grid.Column="0" Text="Grid Size (px):" VerticalAlignment="Center" FontSize="11" Foreground="#b0c4de"/>
+                            <TextBox Grid.Row="0" Grid.Column="1" Name="GridSizeBox"/>
+                            <TextBlock Grid.Row="0" Grid.Column="3" Text="Snap Resolution:" VerticalAlignment="Center" FontSize="11" Foreground="#b0c4de"/>
+                            <TextBox Grid.Row="0" Grid.Column="4" Name="SnapResBox"/>
+
+                            <TextBlock Grid.Row="2" Grid.Column="0" Text="Default Canvas W:" VerticalAlignment="Center" FontSize="11" Foreground="#b0c4de"/>
+                            <TextBox Grid.Row="2" Grid.Column="1" Name="CanvasWBox"/>
+                            <TextBlock Grid.Row="2" Grid.Column="3" Text="Default Canvas H:" VerticalAlignment="Center" FontSize="11" Foreground="#b0c4de"/>
+                            <TextBox Grid.Row="2" Grid.Column="4" Name="CanvasHBox"/>
+
+                            <CheckBox Grid.Row="4" Grid.Column="0" Grid.ColumnSpan="2" Name="GridVisibleCheck" Content="Show Grid by Default" FontSize="11" Foreground="#ccc"/>
+                            <CheckBox Grid.Row="4" Grid.Column="3" Grid.ColumnSpan="2" Name="RulersVisibleCheck" Content="Show Rulers by Default" FontSize="11" Foreground="#ccc"/>
+                        </Grid>
+
+                        <TextBlock Name="ProfileFilePathLabel" Text="" FontSize="10" Foreground="#666" Margin="0,6,0,0" TextWrapping="Wrap"/>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <!-- TAB 2: Switch / Create / Delete Profiles -->
+            <TabItem Header="📂 Switch &amp; Manage Profiles">
+                <DockPanel Margin="4,8">
+                    <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Spacing="6" Margin="0,8,0,0">
+                        <Button Content="✓ Switch to Selected" Click="SwitchSelected_Click" Classes="primary"/>
+                        <Button Content="＋ New Profile" Click="NewProfile_Click" Classes="secondary"/>
+                        <Button Content="📂 Load .gfprofile..." Click="BrowseProfileFile_Click" Classes="secondary"/>
+                        <Button Content="🗑 Delete" Click="DeleteSelectedProfile_Click" Background="#5c1a1a" Foreground="#faa" CornerRadius="3" Padding="10,5" FontSize="11"/>
+                    </StackPanel>
+
+                    <ListBox Name="ProfilesList" Background="#0a0a1a" BorderBrush="#1a1a40" BorderThickness="1">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate x:DataType="views:ProfileEntry">
+                                <StackPanel Margin="4,4" Spacing="1">
+                                    <TextBlock Text="{Binding Name}" FontWeight="Bold" FontSize="12" Foreground="#e0e0e0"/>
+                                    <TextBlock Text="{Binding Path}" FontSize="10" Foreground="#777"/>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </DockPanel>
+            </TabItem>
+        </TabControl>
+    </DockPanel>
+</Window>

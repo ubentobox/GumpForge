@@ -116,6 +116,28 @@
                         </StackPanel>
 
                         <StackPanel Spacing="4">
+                            <TextBlock Text="Server Scripts Folder (Optional)" FontWeight="Bold"/>
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Classes="secondary" Content="Browse..."
+                                        Click="BrowseServerScriptsFolder_Click" Margin="8,0,0,0"/>
+                                <TextBox Name="ScriptsPathInput" PlaceholderText="Path to server Scripts/ directory"
+                                         IsReadOnly="True"/>
+                            </DockPanel>
+                            <TextBlock Text="Auto-indexed for Script Analyzer, Live Link matching, and Batch Apply." FontSize="11" Foreground="#666"/>
+                        </StackPanel>
+
+                        <StackPanel Spacing="4">
+                            <TextBlock Text="Templates Folder (Optional)" FontWeight="Bold"/>
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Classes="secondary" Content="Browse..."
+                                        Click="BrowseTemplatesFolder_Click" Margin="8,0,0,0"/>
+                                <TextBox Name="TemplatesPathInput" PlaceholderText="Default: %AppData%/GumpForge/Templates/&lt;Profile&gt;/"
+                                         IsReadOnly="True"/>
+                            </DockPanel>
+                            <TextBlock Text="Stores standalone .gftemplate files (can point to a shared Git folder)." FontSize="11" Foreground="#666"/>
+                        </StackPanel>
+
+                        <StackPanel Spacing="4">
                             <TextBlock Text="Profile Storage" FontWeight="Bold"/>
                             <DockPanel>
                                 <Button DockPanel.Dock="Right" Classes="secondary" Content="Change..."

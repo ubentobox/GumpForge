@@ -12,6 +12,8 @@ public partial class ShardProfile : ObservableObject
 {
     [ObservableProperty] private string _profileName = "Default";
     [ObservableProperty] private string _clientDataPath = string.Empty;
+    [ObservableProperty] private string _serverScriptsPath = string.Empty;
+    [ObservableProperty] private string _templatesDirectoryPath = string.Empty;
     [ObservableProperty] private string _profileFilePath = string.Empty;
     [ObservableProperty] private DateTime _lastModified = DateTime.UtcNow;
 

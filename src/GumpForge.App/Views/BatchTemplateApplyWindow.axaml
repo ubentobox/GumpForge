@@ -1,0 +1,116 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:models="using:GumpForge.Core.Models"
+        xmlns:views="using:GumpForge.App.Views"
+        x:Class="GumpForge.App.Views.BatchTemplateApplyWindow"
+        Title="GumpForge — Batch Apply Template Queue"
+        Width="1120" Height="740"
+        MinWidth="860" MinHeight="560"
+        Background="#1a1a2e"
+        WindowStartupLocation="CenterOwner">
+
+    <Window.Styles>
+        <Style Selector="TextBlock">
+            <Setter Property="Foreground" Value="#e0e0e0"/>
+        </Style>
+        <Style Selector="Button.q-btn">
+            <Setter Property="Background" Value="#0f3460"/>
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="CornerRadius" Value="3"/>
+            <Setter Property="Padding" Value="10,5"/>
+            <Setter Property="FontSize" Value="11"/>
+        </Style>
+    </Window.Styles>
+
+    <DockPanel Margin="10">
+        <!-- Top Controls -->
+        <Border DockPanel.Dock="Top" Background="#16213e" BorderBrush="#2a2a50" BorderThickness="1"
+                CornerRadius="4" Padding="10,8" Margin="0,0,0,8">
+            <Grid ColumnDefinitions="Auto,230,12,Auto,170,12,*,Auto">
+                <TextBlock Grid.Column="0" Text="Template:" VerticalAlignment="Center" FontWeight="Bold" Foreground="#e94560" Margin="0,0,6,0"/>
+                <ComboBox Grid.Column="1" Name="TemplateCombo" HorizontalAlignment="Stretch"
+                          Background="#0a0a1a" Foreground="#e0e0e0" SelectionChanged="TemplateCombo_SelectionChanged">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="models:GumpStyleTemplate">
+                            <TextBlock Text="{Binding DisplayTitle}"/>
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
+
+                <TextBlock Grid.Column="3" Text="Filter:" VerticalAlignment="Center" Foreground="#a5c8d6" Margin="0,0,6,0"/>
+                <ComboBox Grid.Column="4" Name="ScriptFilterCombo" HorizontalAlignment="Stretch"
+                          Background="#0a0a1a" Foreground="#e0e0e0" SelectionChanged="FilterChanged"/>
+
+                <TextBox Grid.Column="6" Name="SearchBox" PlaceholderText="Filter scripts by name..."
+                         Background="#0a0a1a" Foreground="#e0e0e0" BorderBrush="#2a2a50" FontSize="11"
+                         TextChanged="SearchBox_TextChanged" Margin="0,0,8,0"/>
+                <Button Grid.Column="7" Content="🔍 Analyze Selected" Click="AnalyzeSelected_Click"
+                        Background="#e94560" Foreground="White" FontWeight="Bold" Padding="12,5" CornerRadius="3" FontSize="11"/>
+            </Grid>
+        </Border>
+
+        <!-- Bottom Action Bar -->
+        <Border DockPanel.Dock="Bottom" Background="#16213e" BorderBrush="#2a2a50" BorderThickness="1"
+                CornerRadius="4" Padding="10,8" Margin="0,8,0,0">
+            <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto">
+                <TextBlock Name="QueueStatusLabel" Text="Select scripts to include in the batch queue, then click Analyze Selected."
+                           VerticalAlignment="Center" Foreground="#8af" FontSize="11"/>
+                <Button Grid.Column="1" Content="✓ Bulk-Approve Clean" Click="BulkApproveClean_Click"
+                        Classes="q-btn" Margin="0,0,8,0"/>
+                <Button Grid.Column="2" Name="ReviewBtn" Content="👁 Review &amp; Opt Out..." Click="ReviewSelected_Click"
+                        Classes="q-btn" Margin="0,0,8,0"/>
+                <Button Grid.Column="3" Name="DeployAllBtn" Content="🚀 Deploy All Approved (.bak)" Click="DeployApproved_Click"
+                        Background="#2ed573" Foreground="#0a0a1a" FontWeight="Bold" Padding="14,6" CornerRadius="3" Margin="0,0,8,0"/>
+                <Button Grid.Column="4" Content="Close" Click="Close_Click"
+                        Background="#1a1a2e" Foreground="#ccc" Padding="12,6" CornerRadius="3"/>
+            </Grid>
+        </Border>
+
+        <!-- Center Split: Script Selection Queue & Diff Preview -->
+        <Grid ColumnDefinitions="*,8,430">
+            <Border Grid.Column="0" Background="#12122a" BorderBrush="#1a1a40" BorderThickness="1" CornerRadius="4" Padding="8">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="6" Margin="0,0,0,6">
+                        <TextBlock Text="📜 Scripts Queue" FontWeight="Bold" FontSize="13" Foreground="#e94560" VerticalAlignment="Center"/>
+                        <Button Content="Select All" Click="SelectAll_Click" Classes="q-btn" Padding="6,3" FontSize="10"/>
+                        <Button Content="Deselect All" Click="DeselectAll_Click" Classes="q-btn" Padding="6,3" FontSize="10"/>
+                    </StackPanel>
+
+                    <ListBox Name="QueueList" Background="#0a0a1a" BorderBrush="#1a1a40" BorderThickness="1"
+                             SelectionChanged="QueueList_SelectionChanged">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate x:DataType="views:BatchQueueEntry">
+                                <Grid ColumnDefinitions="Auto,*,Auto,Auto" Margin="2,3">
+                                    <CheckBox Grid.Column="0" IsChecked="{Binding IsSelected, Mode=TwoWay}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                    <StackPanel Grid.Column="1" Spacing="1">
+                                        <TextBlock Text="{Binding FileName}" FontWeight="SemiBold" FontSize="11" Foreground="#e0e0e0"/>
+                                        <TextBlock Text="{Binding RelativePath}" FontSize="9" Foreground="#777"/>
+                                    </StackPanel>
+                                    <Border Grid.Column="2" Background="#16213e" CornerRadius="3" Padding="6,2" Margin="6,0" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding StatusText}" FontSize="10" Foreground="{Binding StatusColor}"/>
+                                    </Border>
+                                    <CheckBox Grid.Column="3" Content="Approved" IsChecked="{Binding IsApproved, Mode=TwoWay}"
+                                              IsEnabled="{Binding CanApprove}" FontSize="10" Foreground="#aad6a5" VerticalAlignment="Center"/>
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </DockPanel>
+            </Border>
+
+            <GridSplitter Grid.Column="1" Background="#1a1a2e" ResizeDirection="Columns"/>
+
+            <Border Grid.Column="2" Background="#12122a" BorderBrush="#1a1a40" BorderThickness="1" CornerRadius="4" Padding="8">
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Top" Name="SelectedDiffHeader" Text="Select an analyzed script to inspect its C# diff"
+                               FontWeight="Bold" FontSize="12" Foreground="#a5c8d6" Margin="0,0,0,6"/>
+                    <TextBox Name="SelectedDiffBox" IsReadOnly="True" AcceptsReturn="True"
+                             FontFamily="Cascadia Code,Consolas,monospace" FontSize="10"
+                             Background="#0a0a1a" Foreground="#dce6f5" BorderBrush="#1a1a40"
+                             ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                             ScrollViewer.VerticalScrollBarVisibility="Auto"/>
+                </DockPanel>
+            </Border>
+        </Grid>
+    </DockPanel>
+</Window>

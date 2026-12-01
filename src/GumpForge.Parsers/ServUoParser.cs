@@ -33,14 +33,24 @@ public class ServUoParser : IGumpCodeParser
 
     public Dictionary<string, string> EvaluationContext { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Optional path to the source .cs file being parsed (stored on GumpDocument and ElementSourceProvenance).</summary>
+    public string? SourceFilePath { get; set; }
+
+    /// <summary>Optional target class name when a file declares multiple gump classes (e.g. from Script Analyzer).</summary>
+    public string? TargetClassName { get; set; }
+
     private readonly Dictionary<string, List<MethodDeclarationSyntax>> _classMethods = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> _enumFirstMemberByType = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _simpleConstNames = new(StringComparer.OrdinalIgnoreCase);
 
     private int _currentPage;
     private int _currentRadioGroup;
     private int _recursionDepth;
+    private int _loopDepth;
     private bool _shouldBreak;
     private bool _shouldReturn;
+    private InvocationExpressionSyntax? _activeInvocation;
+    private string? _activeMethodName;
 
     public ParseResult Parse(string sourceCode)
     {
@@ -48,8 +58,10 @@ public class ServUoParser : IGumpCodeParser
         _currentPage = 0;
         _currentRadioGroup = 0;
         _recursionDepth = 0;
+        _loopDepth = 0;
         _shouldBreak = false;
         _shouldReturn = false;
+        _simpleConstNames.Clear();
 
         try
         {
@@ -98,18 +110,26 @@ public class ServUoParser : IGumpCodeParser
                 }
             }
 
-            // 2. Find the Gump class declaration
-            var classDecl = root.DescendantNodes()
+            // 2. Find the Gump class declaration (honoring TargetClassName when specified)
+            var allClasses = root.DescendantNodes()
                 .OfType<ClassDeclarationSyntax>()
-                .FirstOrDefault(c => c.BaseList?.Types.Any(t =>
-                    t.ToString().Contains("Gump")) == true);
+                .ToList();
 
-            if (classDecl is null)
+            ClassDeclarationSyntax? classDecl = null;
+            if (!string.IsNullOrWhiteSpace(TargetClassName))
             {
-                classDecl = root.DescendantNodes()
-                    .OfType<ClassDeclarationSyntax>()
-                    .FirstOrDefault();
+                classDecl = allClasses.FirstOrDefault(c =>
+                    c.Identifier.Text.Equals(TargetClassName, StringComparison.OrdinalIgnoreCase));
             }
+
+            classDecl ??= allClasses
+                .Where(c => c.BaseList?.Types.Any(t => t.ToString().Contains("Gump")) == true)
+                .OrderByDescending(c => CountGumpApiCalls(c))
+                .FirstOrDefault();
+
+            classDecl ??= allClasses
+                .OrderByDescending(c => CountGumpApiCalls(c))
+                .FirstOrDefault();
 
             if (classDecl is null)
             {
@@ -123,8 +143,19 @@ public class ServUoParser : IGumpCodeParser
 
             var doc = new GumpDocument
             {
-                GumpClassName = classDecl.Identifier.Text
+                GumpClassName = classDecl.Identifier.Text,
+                SourceScriptPath = SourceFilePath
             };
+
+            // Detect GumpForge applied-template comment marker on the class or file
+            var appliedMatch = System.Text.RegularExpressions.Regex.Match(
+                sourceCode,
+                @"//\s*\[GumpForge:AppliedTemplate=([^,\]]+)\]",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (appliedMatch.Success)
+            {
+                doc.AppliedTemplateId = appliedMatch.Groups[1].Value.Trim();
+            }
 
             // 3. Index all class methods (supporting overloads by parameter count)
             _classMethods.Clear();
@@ -142,11 +173,14 @@ public class ServUoParser : IGumpCodeParser
             // 4. Scan class-level constants, static/instance fields, and properties
             foreach (var field in classDecl.Members.OfType<FieldDeclarationSyntax>())
             {
+                bool isConst = field.Modifiers.Any(m => m.IsKind(SyntaxKind.ConstKeyword));
                 foreach (var variable in field.Declaration.Variables)
                 {
                     string fieldName = variable.Identifier.Text;
                     if (variable.Initializer is not null)
                     {
+                        if (isConst && IsSimpleLiteralOrConstExpression(variable.Initializer.Value))
+                            _simpleConstNames.Add(fieldName);
                         RegisterVariableInitializer(fieldName, variable.Initializer.Value);
                     }
                 }
@@ -181,17 +215,77 @@ public class ServUoParser : IGumpCodeParser
                 ExecuteConstructor(constructor, constructors, doc, result);
             }
 
-            // If no elements were produced by the constructor, check if there is a Build/Compile/Initialize method
+            // If no elements were produced by the constructor, check common layout methods first
             if (!doc.GetAllElements().Any())
             {
-                foreach (var candidateName in new[] { "Build", "BuildGump", "AddGumpLayout", "Initialize", "Compile" })
+                foreach (var candidateName in new[]
+                {
+                    "Build", "BuildGump", "AddGumpLayout", "AddLayout", "Initialize", "Init",
+                    "Compile", "CreateGump", "DrawGump", "Render", "Setup", "Refresh", "Populate", "Display"
+                })
                 {
                     if (_classMethods.TryGetValue(candidateName, out var methods) && methods.Count > 0)
                     {
-                        ParseStatements(methods[0].Body?.Statements ?? [], doc, result);
+                        foreach (var m in methods.OrderByDescending(x => CountGumpApiCalls(x)))
+                        {
+                            if (m.Body is null) continue;
+                            ParseStatements(m.Body.Statements, doc, result);
+                            if (doc.GetAllElements().Any())
+                                break;
+                        }
                         if (doc.GetAllElements().Any())
                             break;
                     }
+                }
+            }
+
+            // Fallback: scan any non-OnResponse method in the class that invokes Add* gump APIs
+            if (!doc.GetAllElements().Any())
+            {
+                var layoutMethods = classDecl.Members
+                    .OfType<MethodDeclarationSyntax>()
+                    .Where(m => m.Body is not null &&
+                                !m.Identifier.Text.Equals("OnResponse", StringComparison.OrdinalIgnoreCase) &&
+                                CountGumpApiCalls(m) > 0)
+                    .OrderByDescending(m => CountGumpApiCalls(m))
+                    .ToList();
+
+                foreach (var method in layoutMethods)
+                {
+                    _shouldReturn = false;
+                    ParseStatements(method.Body!.Statements, doc, result);
+                }
+            }
+
+            // Fallback: if this class inherits from another gump class in the same file, run its layout
+            if (!doc.GetAllElements().Any() && classDecl.BaseList is not null)
+            {
+                foreach (var bt in classDecl.BaseList.Types)
+                {
+                    string baseName = bt.Type.ToString().Split('.').Last().Trim();
+                    var baseDecl = allClasses.FirstOrDefault(c =>
+                        c != classDecl && c.Identifier.Text.Equals(baseName, StringComparison.OrdinalIgnoreCase));
+                    if (baseDecl is null) continue;
+
+                    var baseCtors = baseDecl.Members.OfType<ConstructorDeclarationSyntax>().ToList();
+                    var baseCtor = SelectBestConstructor(baseCtors);
+                    if (baseCtor is not null)
+                        ExecuteConstructor(baseCtor, baseCtors, doc, result);
+
+                    if (!doc.GetAllElements().Any())
+                    {
+                        foreach (var bm in baseDecl.Members.OfType<MethodDeclarationSyntax>()
+                                     .Where(m => m.Body is not null &&
+                                                 !m.Identifier.Text.Equals("OnResponse", StringComparison.OrdinalIgnoreCase) &&
+                                                 CountGumpApiCalls(m) > 0))
+                        {
+                            _shouldReturn = false;
+                            ParseStatements(bm.Body!.Statements, doc, result);
+                        }
+                    }
+
+                    if (doc.GetAllElements().Any())
+                        break;
                 }
             }
 
@@ -216,14 +310,35 @@ public class ServUoParser : IGumpCodeParser
         return result;
     }
 
+    private static readonly HashSet<string> KnownGumpApiMethods = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "AddBackground", "AddImage", "AddImageTiled", "AddImageTiledButton", "AddButton",
+        "AddLabel", "AddLabelCropped", "AddHtml", "AddHtmlLocalized", "AddTextEntry",
+        "AddTextEntryLimited", "AddAlphaRegion", "AddCheck", "AddRadio", "AddItem",
+        "AddItemProperty", "AddPage", "AddGroup", "AddTooltip"
+    };
+
+    private static int CountGumpApiCalls(SyntaxNode node)
+    {
+        int count = 0;
+        foreach (var inv in node.DescendantNodes().OfType<InvocationExpressionSyntax>())
+        {
+            var name = GetMethodName(inv);
+            if (name is not null && KnownGumpApiMethods.Contains(name))
+                count++;
+        }
+        return count;
+    }
+
     private static ConstructorDeclarationSyntax? SelectBestConstructor(List<ConstructorDeclarationSyntax> constructors)
     {
         if (constructors.Count == 0) return null;
         if (constructors.Count == 1) return constructors[0];
 
-        // Prefer the constructor with the most statements in its body
+        // Prefer the constructor containing the most direct gump Add* calls, then largest body
         return constructors
-            .OrderByDescending(c => c.Body?.DescendantNodes().Count() ?? 0)
+            .OrderByDescending(c => c.Body is null ? 0 : CountGumpApiCalls(c.Body))
+            .ThenByDescending(c => c.Body?.DescendantNodes().Count() ?? 0)
             .First();
     }
 
@@ -587,25 +702,32 @@ public class ServUoParser : IGumpCodeParser
         int iterations = 0;
         bool prevBreak = _shouldBreak;
         _shouldBreak = false;
+        _loopDepth++;
 
-        while (iterations < MaxLoopIterations && !_shouldReturn)
+        try
         {
-            if (forStmt.Condition is not null && !EvaluateCondition(forStmt.Condition))
-                break;
-
-            ParseSingleStatement(forStmt.Statement, doc, result);
-            if (_shouldBreak || _shouldReturn)
-                break;
-
-            foreach (var inc in forStmt.Incrementors)
+            while (iterations < MaxLoopIterations && !_shouldReturn)
             {
-                ExecuteExpressionStatement(inc, doc, result);
+                if (forStmt.Condition is not null && !EvaluateCondition(forStmt.Condition))
+                    break;
+
+                ParseSingleStatement(forStmt.Statement, doc, result);
+                if (_shouldBreak || _shouldReturn)
+                    break;
+
+                foreach (var inc in forStmt.Incrementors)
+                {
+                    ExecuteExpressionStatement(inc, doc, result);
+                }
+
+                iterations++;
             }
-
-            iterations++;
         }
-
-        _shouldBreak = prevBreak;
+        finally
+        {
+            _loopDepth--;
+            _shouldBreak = prevBreak;
+        }
     }
 
     private void ExecuteForEachStatement(ForEachStatementSyntax forEachStmt, GumpDocument doc, ParseResult result)
@@ -621,20 +743,27 @@ public class ServUoParser : IGumpCodeParser
 
         bool prevBreak = _shouldBreak;
         _shouldBreak = false;
+        _loopDepth++;
 
-        for (int i = 0; i < count && !_shouldReturn; i++)
+        try
         {
-            if (EvaluationContext.TryGetValue($"{collName}[{i}]", out var elemVal))
-                EvaluationContext[varName] = elemVal;
-            else
-                EvaluationContext[varName] = i.ToString(CultureInfo.InvariantCulture);
+            for (int i = 0; i < count && !_shouldReturn; i++)
+            {
+                if (EvaluationContext.TryGetValue($"{collName}[{i}]", out var elemVal))
+                    EvaluationContext[varName] = elemVal;
+                else
+                    EvaluationContext[varName] = i.ToString(CultureInfo.InvariantCulture);
 
-            ParseSingleStatement(forEachStmt.Statement, doc, result);
-            if (_shouldBreak || _shouldReturn)
-                break;
+                ParseSingleStatement(forEachStmt.Statement, doc, result);
+                if (_shouldBreak || _shouldReturn)
+                    break;
+            }
         }
-
-        _shouldBreak = prevBreak;
+        finally
+        {
+            _loopDepth--;
+            _shouldBreak = prevBreak;
+        }
     }
 
     private void ExecuteWhileStatement(WhileStatementSyntax whileStmt, GumpDocument doc, ParseResult result)
@@ -642,16 +771,23 @@ public class ServUoParser : IGumpCodeParser
         int iterations = 0;
         bool prevBreak = _shouldBreak;
         _shouldBreak = false;
+        _loopDepth++;
 
-        while (iterations < MaxLoopIterations && !_shouldReturn && EvaluateCondition(whileStmt.Condition))
+        try
         {
-            ParseSingleStatement(whileStmt.Statement, doc, result);
-            if (_shouldBreak || _shouldReturn)
-                break;
-            iterations++;
+            while (iterations < MaxLoopIterations && !_shouldReturn && EvaluateCondition(whileStmt.Condition))
+            {
+                ParseSingleStatement(whileStmt.Statement, doc, result);
+                if (_shouldBreak || _shouldReturn)
+                    break;
+                iterations++;
+            }
         }
-
-        _shouldBreak = prevBreak;
+        finally
+        {
+            _loopDepth--;
+            _shouldBreak = prevBreak;
+        }
     }
 
     private void ExecuteExpressionStatement(ExpressionSyntax expression, GumpDocument doc, ParseResult result)
@@ -662,6 +798,11 @@ public class ServUoParser : IGumpCodeParser
             var args = invocation.ArgumentList.Arguments;
             var lineSpan = invocation.GetLocation().GetLineSpan();
             int line = lineSpan.StartLinePosition.Line + 1;
+
+            var prevInvocation = _activeInvocation;
+            var prevMethodName = _activeMethodName;
+            _activeInvocation = invocation;
+            _activeMethodName = methodName;
 
             try
             {
@@ -998,6 +1139,11 @@ public class ServUoParser : IGumpCodeParser
                     Message = $"Could not parse {methodName}: {ex.Message}",
                     Severity = "Warning"
                 });
+            }
+            finally
+            {
+                _activeInvocation = prevInvocation;
+                _activeMethodName = prevMethodName;
             }
         }
         else if (expression is AssignmentExpressionSyntax assignment)
@@ -1716,11 +1862,122 @@ public class ServUoParser : IGumpCodeParser
         doc.CanvasHeight = Math.Max(300, ((maxBottom + 60) / 50) * 50);
     }
 
-    private static void AddToPage(GumpDocument doc, int pageNumber, GumpElement element)
+    private void AddToPage(GumpDocument doc, int pageNumber, GumpElement element)
     {
         element.Page = pageNumber;
+        if (_activeInvocation is not null && !string.IsNullOrEmpty(_activeMethodName))
+        {
+            AttachSourceProvenance(element, _activeInvocation, _activeMethodName);
+        }
         var page = doc.GetOrCreatePage(pageNumber);
         page.Elements.Add(element);
+    }
+
+    private void AttachSourceProvenance(GumpElement element, InvocationExpressionSyntax invocation, string methodName)
+    {
+        var args = invocation.ArgumentList.Arguments;
+        var span = invocation.Span;
+        int line = invocation.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
+
+        bool hasDynamicArt = methodName switch
+        {
+            "AddBackground" or "AddResizeGump" or "AddImageTiled" => IsArgDynamic(args, 4),
+            "AddImage" or "AddGumpPicture" or "AddSpriteImage" => IsArgDynamic(args, 2),
+            "AddButton" or "AddImageTiledButton" or "AddCheck" or "AddRadio" => IsArgDynamic(args, 2) || IsArgDynamic(args, 3),
+            "AddItem" => IsArgDynamic(args, 2),
+            _ => false
+        };
+
+        bool hasDynamicCoords = IsArgDynamic(args, 0) || IsArgDynamic(args, 1) ||
+            (methodName is "AddBackground" or "AddResizeGump" or "AddImageTiled" or "AddAlphaRegion" or "AddHtml" or "AddHtmlLocalized" or "AddLabelCropped" or "AddTextEntry" or "AddTextEntryLimited"
+                && (IsArgDynamic(args, 2) || IsArgDynamic(args, 3)));
+
+        bool hasDynamicHue = methodName switch
+        {
+            "AddLabel" => IsArgDynamic(args, 2),
+            "AddLabelCropped" or "AddTextEntry" or "AddTextEntryLimited" => IsArgDynamic(args, 4),
+            "AddImage" or "AddGumpPicture" or "AddItem" => args.Count >= 4 && IsArgDynamic(args, 3),
+            _ => false
+        };
+
+        bool hasDynamicText = methodName switch
+        {
+            "AddLabel" => IsArgDynamicString(args, 3),
+            "AddHtml" => IsArgDynamicString(args, 4),
+            "AddLabelCropped" => IsArgDynamicString(args, 5),
+            _ => false
+        };
+
+        // Check leading/trailing comments on the statement for GumpForge provenance markers
+        string? markerTemplateId = null;
+        string? markerComponentId = null;
+        var stmt = invocation.FirstAncestorOrSelf<StatementSyntax>();
+        if (stmt is not null)
+        {
+            string triviaText = stmt.GetLeadingTrivia().ToFullString() + " " + stmt.GetTrailingTrivia().ToFullString();
+            var match = System.Text.RegularExpressions.Regex.Match(
+                triviaText,
+                @"\[GumpForge:Template=([^,\]]+)(?:,Part=([^\]]+))?\]",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (match.Success)
+            {
+                markerTemplateId = match.Groups[1].Value.Trim();
+                markerComponentId = match.Groups[2].Success ? match.Groups[2].Value.Trim() : null;
+                element.TemplateInfo = new ElementTemplateProvenance
+                {
+                    TemplateId = markerTemplateId,
+                    ComponentId = markerComponentId
+                };
+            }
+        }
+
+        element.SourceInfo = new ElementSourceProvenance
+        {
+            SourceFilePath = SourceFilePath ?? string.Empty,
+            LineNumber = line,
+            SpanStart = span.Start,
+            SpanLength = span.Length,
+            MethodName = methodName,
+            CallSiteId = $"{SourceFilePath ?? "<mem>"}:{span.Start}:{span.Length}",
+            IsLoopGenerated = _loopDepth > 0,
+            IsHelperCall = _recursionDepth > 0,
+            HasDynamicArtId = hasDynamicArt,
+            HasDynamicCoords = hasDynamicCoords,
+            HasDynamicHue = hasDynamicHue,
+            HasDynamicText = hasDynamicText,
+            MarkerTemplateId = markerTemplateId,
+            MarkerComponentId = markerComponentId,
+            RawArguments = args.Select(a => a.Expression.ToString()).ToList()
+        };
+    }
+
+    private bool IsArgDynamic(SeparatedSyntaxList<ArgumentSyntax> args, int index)
+    {
+        if (index >= args.Count) return false;
+        return !IsSimpleLiteralOrConstExpression(args[index].Expression);
+    }
+
+    private static bool IsArgDynamicString(SeparatedSyntaxList<ArgumentSyntax> args, int index)
+    {
+        if (index >= args.Count) return false;
+        return args[index].Expression is not LiteralExpressionSyntax;
+    }
+
+    private bool IsSimpleLiteralOrConstExpression(ExpressionSyntax expr)
+    {
+        switch (expr)
+        {
+            case LiteralExpressionSyntax:
+                return true;
+            case PrefixUnaryExpressionSyntax unary when unary.Operand is LiteralExpressionSyntax:
+                return true;
+            case ParenthesizedExpressionSyntax paren:
+                return IsSimpleLiteralOrConstExpression(paren.Expression);
+            case IdentifierNameSyntax id:
+                return _simpleConstNames.Contains(id.Identifier.Text);
+            default:
+                return false;
+        }
     }
 
     private static string? GetMethodName(InvocationExpressionSyntax invocation)
@@ -1792,6 +2049,7 @@ public class ServUoParser : IGumpCodeParser
         if (className.Contains("Spellbook", StringComparison.OrdinalIgnoreCase) ||
             baseTypes.Contains("Spellbook", StringComparison.OrdinalIgnoreCase))
         {
+            doc.IsClientSynthesized = true;
             ulong content = ulong.MaxValue;
             if (EvaluationContext.TryGetValue("Content", out var contentStr) && !string.IsNullOrWhiteSpace(contentStr))
             {
@@ -1875,6 +2133,7 @@ public class ServUoParser : IGumpCodeParser
         else if (className.Contains("Container", StringComparison.OrdinalIgnoreCase) ||
                  baseTypes.Contains("Container", StringComparison.OrdinalIgnoreCase))
         {
+            doc.IsClientSynthesized = true;
             int gumpId = 60; // 0x3C Backpack default
             if (EvaluationContext.TryGetValue("GumpID", out var gidStr) && int.TryParse(gidStr, out int parsedGid) && parsedGid > 0)
             {
@@ -1895,6 +2154,7 @@ public class ServUoParser : IGumpCodeParser
         else if (className.Contains("Book", StringComparison.OrdinalIgnoreCase) ||
                  baseTypes.Contains("Book", StringComparison.OrdinalIgnoreCase))
         {
+            doc.IsClientSynthesized = true;
             string title = EvaluationContext.GetValueOrDefault("Title", className);
             string author = EvaluationContext.GetValueOrDefault("Author", "Scribe");
 

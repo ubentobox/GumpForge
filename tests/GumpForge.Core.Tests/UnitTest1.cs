@@ -266,8 +266,8 @@ namespace Server.Items
 
         string code = File.ReadAllText(linkPath);
         var options = new Microsoft.CodeAnalysis.CSharp.CSharpParseOptions(Microsoft.CodeAnalysis.CSharp.LanguageVersion.CSharp4);
-        var tree = Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(code, options);
-        var errors = tree.GetDiagnostics()
+        var tree = Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(code, options, cancellationToken: TestContext.Current.CancellationToken);
+        var errors = tree.GetDiagnostics(TestContext.Current.CancellationToken)
             .Where(d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error)
             .ToList();
 

@@ -10,6 +10,19 @@ using System.Collections.Generic;
 
 namespace GumpForge.App.Services;
 
+public class RemoteOpenGumpInfo
+{
+    public int Index { get; set; }
+    public int TypeId { get; set; }
+    public string ClassName { get; set; } = string.Empty;
+    public string FullName { get; set; } = string.Empty;
+    public int EntryCount { get; set; }
+    public int PlayerSerial { get; set; }
+    public string PlayerName { get; set; } = string.Empty;
+
+    public string DisplayLabel => $"{ClassName} ({EntryCount} entries)";
+}
+
 public class ServerLinkService
 {
     private static ServerLinkService? _instance;
@@ -39,6 +52,7 @@ public class ServerLinkService
     public event Action<bool, string>? AuthCompleted;
     public event Action<string, int, List<KeyValuePair<string, string>>>? TargetAcquired;
     public event Action<string>? GumpReceived;
+    public event Action<string, int, List<RemoteOpenGumpInfo>>? OpenGumpsReceived;
     public event Action<string>? NotificationReceived;
     public event Action<string>? LogMessage;
 
@@ -95,6 +109,23 @@ public class ServerLinkService
         Log($"Requesting double-click of item {itemSerial} as player {playerSerial}...");
         var json = $"{{\"playerSerial\":{playerSerial},\"itemSerial\":{itemSerial}}}";
         SendPacket(0x03, json);
+    }
+
+    public void RequestOpenGumps(int playerSerial)
+    {
+        if (!IsConnected) return;
+        Log($"Refreshing open gumps list for player 0x{playerSerial:X}...");
+        var json = $"{{\"playerSerial\":{playerSerial}}}";
+        SendPacket(0x04, json);
+    }
+
+    public void FetchOpenGump(int playerSerial, int index, string className)
+    {
+        if (!IsConnected) return;
+        string escaped = className.Replace("\"", "\\\"");
+        Log($"Fetching open gump #{index} ({className})...");
+        var json = $"{{\"playerSerial\":{playerSerial},\"index\":{index},\"className\":\"{escaped}\"}}";
+        SendPacket(0x05, json);
     }
 
     private void SendPacket(byte packetId, string json)
@@ -236,6 +267,32 @@ public class ServerLinkService
                         string msg = root.GetProperty("message").GetString() ?? "";
                         Log($"Server message: {msg}");
                         NotificationReceived?.Invoke(msg);
+                    }
+                    break;
+
+                case 0x85: // OpenGumpsList
+                    {
+                        string pName = root.TryGetProperty("playerName", out var pn) ? pn.GetString() ?? "" : "";
+                        int pSerial = root.TryGetProperty("playerSerial", out var ps) ? ps.GetInt32() : 0;
+                        var list = new List<RemoteOpenGumpInfo>();
+                        if (root.TryGetProperty("gumps", out var gArr) && gArr.ValueKind == JsonValueKind.Array)
+                        {
+                            foreach (var el in gArr.EnumerateArray())
+                            {
+                                list.Add(new RemoteOpenGumpInfo
+                                {
+                                    Index = el.TryGetProperty("index", out var ix) ? ix.GetInt32() : list.Count,
+                                    TypeId = el.TryGetProperty("typeId", out var tid) ? tid.GetInt32() : 0,
+                                    ClassName = el.TryGetProperty("className", out var cn) ? cn.GetString() ?? "Gump" : "Gump",
+                                    FullName = el.TryGetProperty("fullName", out var fn) ? fn.GetString() ?? "" : "",
+                                    EntryCount = el.TryGetProperty("entryCount", out var ec) ? ec.GetInt32() : 0,
+                                    PlayerSerial = pSerial,
+                                    PlayerName = pName
+                                });
+                            }
+                        }
+                        Log($"Received {list.Count} open gump(s) for '{pName}'.");
+                        OpenGumpsReceived?.Invoke(pName, pSerial, list);
                     }
                     break;
 

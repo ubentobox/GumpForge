@@ -23,10 +23,15 @@ public partial class App : Application
             var profileWindow = new ProfileWindow();
             profileWindow.Closed += (_, _) =>
             {
-                var vm = new MainWindowViewModel();
+                var selectedProfile = profileWindow.SelectedProfile;
+                bool hasProfileClientPath = selectedProfile is not null &&
+                    !string.IsNullOrWhiteSpace(selectedProfile.ClientDataPath) &&
+                    System.IO.Directory.Exists(selectedProfile.ClientDataPath);
 
-                if (profileWindow.SelectedProfile is not null)
-                    vm.ApplyProfile(profileWindow.SelectedProfile);
+                var vm = new MainWindowViewModel(autoLoadAssets: !hasProfileClientPath);
+
+                if (selectedProfile is not null)
+                    vm.ApplyProfile(selectedProfile);
 
                 var mainWindow = new MainWindow { DataContext = vm };
                 desktop.MainWindow = mainWindow;

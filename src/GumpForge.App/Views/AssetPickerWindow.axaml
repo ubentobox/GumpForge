@@ -1,0 +1,66 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:GumpForge.App.ViewModels"
+        x:Class="GumpForge.App.Views.AssetPickerWindow"
+        Title="Pick Gump Asset"
+        Width="740" Height="560"
+        MinWidth="540" MinHeight="400"
+        Background="#1a1a2e"
+        WindowStartupLocation="CenterOwner">
+
+    <DockPanel Margin="10">
+        <!-- Header & Search -->
+        <StackPanel DockPanel.Dock="Top" Spacing="6" Margin="0,0,0,8">
+            <TextBlock Name="PickerHeader" Text="🎨 Select Gump Art Asset" FontSize="15" FontWeight="Bold" Foreground="#e94560"/>
+            <Grid ColumnDefinitions="*,140,Auto">
+                <TextBox Name="SearchBox" PlaceholderText="Filter by ID, hex (0x...), display name, or tag..."
+                         Background="#0a0a1a" Foreground="#e0e0e0" BorderBrush="#2a2a50" FontSize="12"
+                         TextChanged="SearchBox_TextChanged"/>
+                <TextBox Grid.Column="1" Name="ManualIdBox" PlaceholderText="Manual ID (dec/0x)"
+                         Margin="6,0" Background="#0a0a1a" Foreground="#aad6a5" BorderBrush="#2a2a50" FontSize="12"/>
+                <Button Grid.Column="2" Content="Use Manual ID" Click="UseManualId_Click"
+                        Background="#0f3460" Foreground="White" Padding="10,6" CornerRadius="3" FontSize="11"/>
+            </Grid>
+            <TextBlock Name="CountLabel" Text="0 assets" FontSize="10" Foreground="#888"/>
+        </StackPanel>
+
+        <!-- Footer -->
+        <Grid DockPanel.Dock="Bottom" ColumnDefinitions="*,Auto,Auto" Margin="0,8,0,0">
+            <TextBlock Name="SelectedInfoLabel" Text="No asset selected" VerticalAlignment="Center" Foreground="#a5c8d6" FontSize="11"/>
+            <Button Grid.Column="1" Content="Cancel" Click="Cancel_Click" Margin="0,0,8,0"
+                    Background="#16213e" Foreground="#ccc" Padding="14,6" CornerRadius="3"/>
+            <Button Grid.Column="2" Name="SelectBtn" Content="✓ Select Asset" Click="Select_Click"
+                    Background="#e94560" Foreground="White" FontWeight="Bold" Padding="16,6" CornerRadius="3" IsEnabled="False"/>
+        </Grid>
+
+        <!-- Thumbnail Grid -->
+        <Border Background="#0a0a1a" BorderBrush="#1a1a40" BorderThickness="1" CornerRadius="4">
+            <ScrollViewer>
+                <ListBox Name="AssetList" Background="Transparent" BorderThickness="0"
+                         SelectionChanged="AssetList_SelectionChanged"
+                         DoubleTapped="AssetList_DoubleTapped">
+                    <ListBox.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel/>
+                        </ItemsPanelTemplate>
+                    </ListBox.ItemsPanel>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:AssetThumbnail">
+                            <Border Width="82" Height="94" Background="#16213e" CornerRadius="3" Margin="2" Padding="3"
+                                    BorderBrush="#2a2a50" BorderThickness="1">
+                                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="2">
+                                    <Border Width="56" Height="56" Background="#0a0a1a" CornerRadius="2" ClipToBounds="True">
+                                        <Image Source="{Binding Bitmap}" Stretch="Uniform"/>
+                                    </Border>
+                                    <TextBlock Text="{Binding DisplayLabel}" FontSize="9" Foreground="#e94560"
+                                               HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="76"/>
+                                    <TextBlock Text="{Binding SizeLabel}" FontSize="8" Foreground="#777" HorizontalAlignment="Center"/>
+                                </StackPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </ScrollViewer>
+        </Border>
+    </DockPanel>
+</Window>
